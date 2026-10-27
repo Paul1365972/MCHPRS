@@ -66,7 +66,7 @@ pub enum Property {
     Diff {
         /// Schematics, plot files or RIL files of one circuit to check instead of random circuits
         inputs: Vec<PathBuf>,
-        /// Each of the two backends, like -b phase -b fpga
+        /// Each of the two backends, like -b phase -b "fpga --simulate"
         #[arg(
             short = 'b',
             long = "backend",
