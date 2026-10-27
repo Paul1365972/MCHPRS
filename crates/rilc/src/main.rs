@@ -115,6 +115,9 @@ enum Command {
             required = true
         )]
         configs: Vec<BackendConfig>,
+        /// Run the ticks of each step at once and compare after the step
+        #[arg(long)]
+        steps: bool,
     },
     /// Check a property of Redpiler on random cases
     Fuzz {
@@ -165,9 +168,17 @@ fn main() -> ExitCode {
             unlimited,
             save_outputs,
         } => run::command(&script, &config, runs, unlimited, save_outputs.as_deref()),
-        Command::Diff { script, configs } => {
+        Command::Diff {
+            script,
+            configs,
+            steps,
+        } => {
             let [first, second] = two_configs(configs);
-            diff::command(&script, [&first, &second])
+            let compare_every = match steps {
+                true => diff::CompareEvery::Step,
+                false => diff::CompareEvery::Tick,
+            };
+            diff::command(&script, [&first, &second], compare_every)
         }
         Command::Fuzz { property } => fuzz::command(property),
         Command::Update {

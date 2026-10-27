@@ -86,7 +86,7 @@ fn timed_inputs(circuit: &Circuit, steps: &[Step]) -> (Vec<String>, u64) {
     (inputs, ticks)
 }
 
-pub fn script_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<String, Error> {
+pub fn script_steps(circuit: &Circuit, steps: &[Step]) -> Vec<script::Step> {
     let mut written = Vec::new();
     let mut current = script::Step {
         action: None,
@@ -105,7 +105,12 @@ pub fn script_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<Strin
         }
     }
     written.push(current);
-    script::to_toml(Path::new(&format!("{seed}.ril")), written)
+    written
+}
+
+pub fn script_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<String, Error> {
+    let steps = script_steps(circuit, steps);
+    script::to_toml(Path::new(&format!("{seed}.ril")), steps)
 }
 
 pub fn label(circuit: &Circuit, id: NodeId) -> String {

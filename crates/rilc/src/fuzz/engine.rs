@@ -4,6 +4,7 @@ use super::rng::Rng;
 use super::script_generator::{label, moment};
 use super::{Cases, GivenCircuits};
 use crate::backend_config::BackendConfig;
+use crate::diff::CompareEvery;
 use crate::oracle::trace::{TraceContents, Tracer};
 use crate::oracle::{Oracle, Verdict};
 use crate::{Error, Outcome};
@@ -100,7 +101,7 @@ pub fn command(inputs: &[PathBuf], cases: &Cases) -> Outcome {
             Failure {
                 command,
                 problem,
-                case: FailedCase::Circuit(Box::new(case), replayed_configs),
+                case: FailedCase::Circuit(Box::new(case), replayed_configs, CompareEvery::Tick),
             }
         })
     })

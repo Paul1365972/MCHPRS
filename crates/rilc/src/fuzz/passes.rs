@@ -4,6 +4,7 @@ use super::rng::Rng;
 use super::script_generator::label;
 use super::{Cases, GivenCircuits};
 use crate::backend_config::BackendConfig;
+use crate::diff::CompareEvery;
 use crate::oracle::reference::ReferenceEngine;
 use crate::oracle::trace::{trace, TraceContents};
 use crate::oracle::{Oracle, Step, Verdict};
@@ -58,7 +59,11 @@ pub fn command(inputs: &[PathBuf], list: Option<&str>, cases: &Cases) -> Outcome
                     return Err(Failure {
                         command: format!("{command} --passes={names}"),
                         problem,
-                        case: FailedCase::Circuit(Box::new(case), [unoptimized, optimized]),
+                        case: FailedCase::Circuit(
+                            Box::new(case),
+                            [unoptimized, optimized],
+                            CompareEvery::Tick,
+                        ),
                     });
                 }
             }

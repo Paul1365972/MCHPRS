@@ -37,6 +37,20 @@ macro_rules! test_all_backends {
                     mchprs_backends::BackendConfig::parse("direct --optimize").unwrap(),
                 );
             }
+
+            #[cfg(feature = "phase")]
+            #[test]
+            fn phase() {
+                super::$name(mchprs_backends::BackendConfig::parse("phase").unwrap());
+            }
+
+            #[cfg(feature = "phase")]
+            #[test]
+            fn phase_optimized() {
+                super::$optimized(
+                    mchprs_backends::BackendConfig::parse("phase --optimize").unwrap(),
+                );
+            }
         }
     };
 }

@@ -1,4 +1,5 @@
 mod circuit_generator;
+mod diff;
 mod engine;
 mod passes;
 mod report;
@@ -7,10 +8,11 @@ mod script_generator;
 mod world_generator;
 mod worlds;
 
-use crate::backend_config::BackendConfig;
+use crate::backend_config::{self, BackendConfig};
 use crate::input::Loaded;
 use crate::runner::labelled_graph;
 use crate::{Error, Outcome};
+use anyhow::bail;
 use circuit_generator::CircuitCase;
 use clap::{Args, Subcommand};
 use mchprs_redpiler::backend::GraphContext;
@@ -52,6 +54,30 @@ pub enum Property {
         #[command(flatten)]
         cases: Cases,
     },
+    /// Two backend configurations show the same on random circuits
+    ///
+    /// Before the first tick and after every tick, every component that both backends show has the
+    /// same power and lock on both, and every note block that both show played on both or on
+    /// neither. Cases with an even seed run the ticks of each step at once and compare after the
+    /// step. At the end, two backends that hold the same circuit and read all of it back have the
+    /// same state and pending ticks. A circuit that a backend does not support, or in which the
+    /// backends show no component in common, is skipped.
+    #[command(after_help = backend_config::help())]
+    Diff {
+        /// Schematics, plot files or RIL files of one circuit to check instead of random circuits
+        inputs: Vec<PathBuf>,
+        /// Each of the two backends, like -b phase -b "phase -o"
+        #[arg(
+            short = 'b',
+            long = "backend",
+            value_name = "BACKEND",
+            value_parser = BackendConfig::parse,
+            required = true
+        )]
+        configs: Vec<BackendConfig>,
+        #[command(flatten)]
+        cases: Cases,
+    },
 }
 
 #[derive(Args)]
@@ -76,6 +102,16 @@ pub fn command(property: Property) -> Outcome {
             cases,
         } => passes::command(&inputs, passes.as_deref(), &cases),
         Property::Worlds { cases } => worlds::command(&cases),
+        Property::Diff {
+            inputs,
+            configs,
+            cases,
+        } => {
+            let [first, second] = configs.as_slice() else {
+                bail!("fuzz diff takes exactly two backends");
+            };
+            diff::command(&inputs, [first, second], &cases)
+        }
     }
 }
 
