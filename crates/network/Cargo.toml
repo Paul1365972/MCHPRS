@@ -16,7 +16,8 @@ include.workspace = true
 [dependencies]
 mchprs_proc_macros = { path = "../proc_macros" }
 mchprs_text = { path = "../text" }
-hematite-nbt = { workspace = true }
+fastnbt = { workspace = true }
+cesu8 = { workspace = true }
 flate2 = { workspace = true }
 serde = { workspace = true }
 byteorder = { workspace = true }

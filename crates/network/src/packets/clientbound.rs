@@ -156,7 +156,7 @@ impl ClientBoundPacket for CFinishConfiguration {
 
 pub struct CRegistryDataEntry<'a> {
     pub entry_id: &'a str,
-    pub data: Option<nbt::Blob>,
+    pub data: Option<NBTCompound>,
 }
 
 impl<'a> CRegistryDataEntry<'a> {
@@ -167,7 +167,7 @@ impl<'a> CRegistryDataEntry<'a> {
         }
     }
 
-    pub fn with_nbt(entry_id: &'a str, nbt: nbt::Blob) -> Self {
+    pub fn with_nbt(entry_id: &'a str, nbt: NBTCompound) -> Self {
         Self {
             entry_id,
             data: Some(nbt),

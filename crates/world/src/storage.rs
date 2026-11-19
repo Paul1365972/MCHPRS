@@ -450,7 +450,7 @@ impl Chunk {
                     x: pos.x as i8,
                     z: pos.z as i8,
                     y: pos.y as i16,
-                    data: nbt.content,
+                    data: nbt,
                     ty: block_entity.ty(),
                 })
             }

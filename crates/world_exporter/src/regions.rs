@@ -1,5 +1,8 @@
 use super::{MC_DATA_VERSION, OVERWORLD_MIN_Y};
 use anyhow::Result;
+use fastnbt::{LongArray, Value};
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 use mchprs_blocks::blocks::Block;
 use mchprs_blocks::BlockPos;
 use mchprs_save_data::plot_data::{ChunkData, PlotData};
@@ -10,7 +13,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-fn encode_section(section: &ChunkSection) -> HashMap<String, nbt::Value> {
+fn encode_section(section: &ChunkSection) -> HashMap<String, Value> {
     let num_entries = 16 * 16 * 16;
     // Copy the chunk section's internal buffer
     let orig_buffer = PalettedBitBuffer::load(
@@ -34,30 +37,34 @@ fn encode_section(section: &ChunkSection) -> HashMap<String, nbt::Value> {
         let props = block.properties();
         let props = props
             .iter()
-            .map(|(name, val)| (name.to_string(), nbt::Value::String(val.to_string())))
+            .map(|(name, val)| (name.to_string(), Value::String(val.to_string())))
             .collect();
-        let entry = nbt::Value::Compound(map! {
-            "Name" => nbt::Value::String(name.to_string()),
-            "Properties" => nbt::Value::Compound(props)
+        let entry = Value::Compound(map! {
+            "Name" => Value::String(name.to_string()),
+            "Properties" => Value::Compound(props)
         });
         palette.push(entry);
     }
 
+    let data = buffer.data().iter().map(|val| *val as i64).collect();
     map! {
-        "palette" => nbt::Value::List(palette),
-        "data" => nbt::Value::LongArray(buffer.data().iter().map(|val| *val as i64).collect())
+        "palette" => Value::List(palette),
+        "data" => Value::LongArray(LongArray::new(data))
     }
 }
 
 fn serialize_chunk(chunk_x: i32, chunk_z: i32, chunk: ChunkData) -> Result<Vec<u8>> {
     let chunk = chunk.load(chunk_x, chunk_z);
-    let mut nbt = nbt::Blob::new();
-    nbt.insert("DataVersion", nbt::Value::Int(MC_DATA_VERSION))?;
-    nbt.insert("xPos", nbt::Value::Int(chunk_x))?;
-    nbt.insert("zPos", nbt::Value::Int(chunk_z))?;
-    nbt.insert("yPos", nbt::Value::Int(OVERWORLD_MIN_Y >> 4))?;
-    nbt.insert("Status", nbt::Value::String("minecraft:full".to_string()))?;
-    nbt.insert("LastUpdate", nbt::Value::Long(0))?;
+    let mut nbt = HashMap::new();
+    nbt.insert("DataVersion".to_string(), Value::Int(MC_DATA_VERSION));
+    nbt.insert("xPos".to_string(), Value::Int(chunk_x));
+    nbt.insert("zPos".to_string(), Value::Int(chunk_z));
+    nbt.insert("yPos".to_string(), Value::Int(OVERWORLD_MIN_Y >> 4));
+    nbt.insert(
+        "Status".to_string(),
+        Value::String("minecraft:full".to_string()),
+    );
+    nbt.insert("LastUpdate".to_string(), Value::Long(0));
 
     let mut block_entities = Vec::new();
     for (pos, block_entity) in &chunk.block_entities {
@@ -67,37 +74,35 @@ fn serialize_chunk(chunk_x: i32, chunk_z: i32, chunk: ChunkData) -> Result<Vec<u
             z: pos.z + chunk_z * 16,
         };
         let mut block_entity_nbt = block_entity.to_nbt(false).unwrap();
-        block_entity_nbt.insert("x", nbt::Value::Int(pos.x))?;
-        block_entity_nbt.insert("y", nbt::Value::Int(pos.y))?;
-        block_entity_nbt.insert("z", nbt::Value::Int(pos.z))?;
-        block_entities.push(nbt::Value::Compound(block_entity_nbt.content));
+        block_entity_nbt.insert("x".to_string(), Value::Int(pos.x));
+        block_entity_nbt.insert("y".to_string(), Value::Int(pos.y));
+        block_entity_nbt.insert("z".to_string(), Value::Int(pos.z));
+        block_entities.push(Value::Compound(block_entity_nbt));
     }
-    nbt.insert("block_entities", nbt::Value::List(block_entities))?;
+    nbt.insert("block_entities".to_string(), Value::List(block_entities));
 
     let mut sections = Vec::new();
     for (section_y, section) in (OVERWORLD_MIN_Y >> 4..).zip(&chunk.sections) {
         let mut section_nbt = HashMap::new();
-        section_nbt.insert("Y".to_string(), nbt::Value::Byte(section_y as i8));
+        section_nbt.insert("Y".to_string(), Value::Byte(section_y as i8));
         let block_states = if section.block_count() != 0 {
             encode_section(section)
         } else {
-            let air = nbt::Value::Compound(map! {
-                "Name" => nbt::Value::String("minecraft:air".to_string())
+            let air = Value::Compound(map! {
+                "Name" => Value::String("minecraft:air".to_string())
             });
             map! {
-                "palette" => nbt::Value::List(vec![air])
+                "palette" => Value::List(vec![air])
             }
         };
-        section_nbt.insert(
-            "block_states".to_string(),
-            nbt::Value::Compound(block_states),
-        );
-        sections.push(nbt::Value::Compound(section_nbt));
+        section_nbt.insert("block_states".to_string(), Value::Compound(block_states));
+        sections.push(Value::Compound(section_nbt));
     }
-    nbt.insert("sections", nbt::Value::List(sections))?;
+    nbt.insert("sections".to_string(), Value::List(sections));
 
-    let mut data = vec![0, 0, 0, 0, 2];
-    nbt.to_zlib_writer(&mut data)?;
+    let mut encoder = ZlibEncoder::new(vec![0, 0, 0, 0, 2], Compression::default());
+    fastnbt::to_writer(&mut encoder, &nbt)?;
+    let mut data = encoder.finish()?;
     let length = u32::try_from(data.len() - 4)?;
     data[..4].copy_from_slice(&length.to_be_bytes());
     Ok(data)

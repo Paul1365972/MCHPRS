@@ -1,11 +1,12 @@
 use crate::blocks::Block;
 use crate::items::{Item, ItemStack};
+use fastnbt::{DeOpts, SerOpts, Value};
 use mchprs_proc_macros::protocol_id;
 use mchprs_text::{ColorCode, TextComponent};
 use mchprs_utils::{map, nbt_unwrap_val};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::Read;
 use std::str::FromStr;
 
 /// A single item in an inventory
@@ -26,7 +27,7 @@ impl InventoryEntry {
             nbt: self
                 .nbt
                 .as_ref()
-                .map(|data| nbt::Blob::from_reader(&mut Cursor::new(data)).unwrap()),
+                .map(|data| fastnbt::from_bytes(data).unwrap()),
             container_slots: self
                 .container_items
                 .iter()
@@ -40,11 +41,10 @@ impl InventoryEntry {
             id: item_stack.item_type.get_id(),
             slot,
             count: item_stack.count as i8,
-            nbt: item_stack.nbt.clone().map(|blob| {
-                let mut data = Vec::new();
-                blob.to_writer(&mut data).unwrap();
-                data
-            }),
+            nbt: item_stack
+                .nbt
+                .as_ref()
+                .map(|nbt| fastnbt::to_bytes(nbt).unwrap()),
             container_items: item_stack
                 .container_slots
                 .iter()
@@ -65,36 +65,27 @@ pub struct SignBlockEntityText {
     pub has_glowing_text: bool,
 }
 
+const COMPOUND_TAG: u8 = 0xa;
+
 impl SignBlockEntityText {
     pub fn encode(&self) -> Vec<u8> {
-        let messages: Vec<nbt::Value> = self
+        let messages: Vec<Value> = self
             .messages
             .iter()
-            .map(|text| {
-                // This is rather inefficient; The NBT library has no way of embedding a serde structure into a Value,
-                // so instead we have to completely encode the structure and then deserialize it back into a Value.
-                let mut data = Vec::new();
-                nbt::to_writer(&mut data, text, None).unwrap();
-                let mut cur = Cursor::new(&data[3..]);
-                nbt::Value::from_reader(data[0], &mut cur)
-            })
+            .map(fastnbt::to_value)
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let color = serde_variant::to_variant_name(&self.color).unwrap();
-        let nbt = nbt::Value::Compound(map! {
-            "messages" => nbt::Value::List(messages),
-            "color" => nbt::Value::String(color.to_owned()),
-            "has_glowing_text" => nbt::Value::Byte(self.has_glowing_text as i8)
-        });
-
-        let mut data = Vec::new();
-        nbt.to_writer(&mut data).unwrap();
-        data
+        encode_compound(&map! {
+            "messages" => Value::List(messages),
+            "color" => Value::String(color.to_owned()),
+            "has_glowing_text" => Value::Byte(self.has_glowing_text as i8)
+        })
     }
 
-    pub fn decode(data: &[u8]) -> nbt::Value {
-        let mut cur = Cursor::new(data);
-        nbt::Value::from_reader(0xa, &mut cur).unwrap()
+    pub fn decode(data: &[u8]) -> Value {
+        let reader = [COMPOUND_TAG].as_slice().chain(data);
+        fastnbt::from_reader_with_opts(reader, DeOpts::network_nbt()).unwrap()
     }
 }
 
@@ -221,8 +212,7 @@ impl BlockEntity {
         }
     }
 
-    fn load_container(slots_nbt: &[nbt::Value], ty: ContainerType) -> Option<BlockEntity> {
-        use nbt::Value;
+    fn load_container(slots_nbt: &[Value], ty: ContainerType) -> Option<BlockEntity> {
         let mut inventory = Vec::new();
         for item in slots_nbt {
             let item_compound = nbt_unwrap_val!(item, Value::Compound);
@@ -232,24 +222,8 @@ impl BlockEntity {
                 nbt_unwrap_val!(nbt_case_insensitive(item_compound, "Id")?, Value::String);
             let item_type = Item::from_name(namespaced_name);
 
-            let mut blob = nbt::Blob::new();
-            for (k, v) in item_compound {
-                blob.insert(k, v.clone()).unwrap();
-            }
-            let mut data = Vec::new();
-            blob.to_writer(&mut data).unwrap();
-
             let tag = match item_compound.get("tag") {
-                Some(nbt::Value::Compound(map)) => {
-                    let mut blob = nbt::Blob::new();
-                    for (k, v) in map {
-                        blob.insert(k, v.clone()).unwrap();
-                    }
-
-                    let mut data = Vec::new();
-                    blob.to_writer(&mut data).unwrap();
-                    Some(data)
-                }
+                Some(Value::Compound(map)) => Some(fastnbt::to_bytes(map).unwrap()),
                 _ => None,
             };
             inventory.push(InventoryEntry {
@@ -264,8 +238,7 @@ impl BlockEntity {
         Some(Self::make_container(ty, inventory))
     }
 
-    pub fn from_nbt(id: &str, nbt: &HashMap<String, nbt::Value>) -> Option<BlockEntity> {
-        use nbt::Value;
+    pub fn from_nbt(id: &str, nbt: &HashMap<String, Value>) -> Option<BlockEntity> {
         match id.trim_start_matches("minecraft:") {
             "comparator" => Some(BlockEntity::Comparator {
                 output_strength: *nbt_unwrap_val!(&nbt["OutputSignal"], Value::Int) as u8,
@@ -309,14 +282,9 @@ impl BlockEntity {
                         back_text: SignBlockEntityText::default().encode(),
                     }
                 } else {
-                    let get_side = |side| {
-                        let side = &nbt[side];
-                        if !matches!(side, nbt::Value::Compound(_)) {
-                            return None;
-                        }
-                        let mut data = Vec::new();
-                        side.to_writer(&mut data).unwrap();
-                        Some(data)
+                    let get_side = |side| match &nbt[side] {
+                        Value::Compound(side) => Some(encode_compound(side)),
+                        _ => None,
                     };
                     SignBlockEntity {
                         front_text: get_side("front_text")?,
@@ -329,65 +297,62 @@ impl BlockEntity {
         }
     }
 
-    pub fn to_nbt(&self, sign_only: bool) -> Option<nbt::Blob> {
+    pub fn to_nbt(&self, sign_only: bool) -> Option<HashMap<String, Value>> {
         if sign_only && !matches!(self, BlockEntity::Sign(_)) {
             return None;
         }
 
-        use nbt::Value;
         match self {
-            BlockEntity::Sign(sign) => Some({
-                nbt::Blob::with_content(map! {
-                    "is_waxed" => Value::Byte(0),
-                    "front_text" => SignBlockEntityText::decode(&sign.front_text),
-                    "back_text" => SignBlockEntityText::decode(&sign.back_text),
-                    "id" => Value::String("minecraft:sign".to_owned())
-                })
+            BlockEntity::Sign(sign) => Some(map! {
+                "is_waxed" => Value::Byte(0),
+                "front_text" => SignBlockEntityText::decode(&sign.front_text),
+                "back_text" => SignBlockEntityText::decode(&sign.back_text),
+                "id" => Value::String("minecraft:sign".to_owned())
             }),
-            BlockEntity::Comparator { output_strength } => Some({
-                nbt::Blob::with_content(map! {
-                    "OutputSignal" => Value::Int(*output_strength as i32),
-                    "id" => Value::String("minecraft:comparator".to_owned())
-                })
+            BlockEntity::Comparator { output_strength } => Some(map! {
+                "OutputSignal" => Value::Int(*output_strength as i32),
+                "id" => Value::String("minecraft:comparator".to_owned())
             }),
             BlockEntity::Container { inventory, ty, .. } => Some({
                 let mut items = Vec::new();
                 for entry in inventory {
                     let nbt = map! {
-                        "Count" => nbt::Value::Byte(entry.count),
-                        "id" => nbt::Value::String(Item::from_id(entry.id).get_name().to_owned()),
-                        "Slot" => nbt::Value::Byte(entry.slot)
+                        "Count" => Value::Byte(entry.count),
+                        "id" => Value::String(Item::from_id(entry.id).get_name().to_owned()),
+                        "Slot" => Value::Byte(entry.slot)
                     };
                     // TODO: item nbt data in containers
                     // if let Some(tag) = &entry.nbt {
-                    //     let blob = nbt::Blob::from_reader(&mut Cursor::new(tag)).unwrap();
+                    //     let nbt: HashMap<String, Value> = fastnbt::from_bytes(tag).unwrap();
                     // }
-                    items.push(nbt::Value::Compound(nbt));
+                    items.push(Value::Compound(nbt));
                 }
-                nbt::Blob::with_content(map! {
+                map! {
                     "id" => Value::String(ty.to_string()),
                     "Items" => Value::List(items)
-                })
+                }
             }),
         }
     }
 }
 
-fn nbt_case_insensitive<'a>(
-    compound: &'a HashMap<String, nbt::Value>,
-    name: &str,
-) -> Option<&'a nbt::Value> {
+fn nbt_case_insensitive<'a>(compound: &'a HashMap<String, Value>, name: &str) -> Option<&'a Value> {
     // It's not really case insensitive, this is really just checking both cases of the first character.
     compound
         .get(name)
         .or_else(|| compound.get(&name.to_lowercase()))
 }
 
-fn nbt_get_int(compound: &HashMap<String, nbt::Value>, name: &str) -> Option<i32> {
+fn nbt_get_int(compound: &HashMap<String, Value>, name: &str) -> Option<i32> {
     let value = nbt_case_insensitive(compound, name)?;
     match value {
-        nbt::Value::Byte(val) => Some(*val as i32),
-        nbt::Value::Int(val) => Some(*val),
+        Value::Byte(val) => Some(*val as i32),
+        Value::Int(val) => Some(*val),
         _ => None,
     }
+}
+
+fn encode_compound(compound: &HashMap<String, Value>) -> Vec<u8> {
+    let data = fastnbt::to_bytes_with_opts(compound, SerOpts::network_nbt()).unwrap();
+    data.strip_prefix(&[COMPOUND_TAG]).unwrap().to_vec()
 }

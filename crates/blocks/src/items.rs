@@ -1,11 +1,12 @@
 use crate::block_entities::ContainerType;
 pub use crate::generated::Item;
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemStack {
     pub item_type: Item,
     pub count: u8,
-    pub nbt: Option<nbt::Blob>,
+    pub nbt: Option<HashMap<String, fastnbt::Value>>,
     pub container_slots: Vec<Option<ItemStack>>,
 }
 

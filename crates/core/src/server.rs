@@ -840,30 +840,30 @@ impl ServerBoundPacketHandler for MinecraftServer {
             CRegistryDataEntry::new("minecraft:sweet_berry_bush"),
             CRegistryDataEntry::new("minecraft:wither"),
         ];
-        let dimension_nbt = nbt::Blob::with_content(map! {
-            "ambient_light" => nbt::Value::Float(1.0),
-            "bed_works" => nbt::Value::Byte(1),
-            "coordinate_scale" => nbt::Value::Double(1.0),
-            "effects" => nbt::Value::String("minecraft:overworld".to_string()),
-            "fixed_time" => nbt::Value::Long(6000),
-            "has_ceiling" => nbt::Value::Byte(0),
-            "has_raids" => nbt::Value::Byte(1),
-            "has_skylight" => nbt::Value::Byte(1),
-            "height" => nbt::Value::Int(PLOT_BLOCK_HEIGHT),
-            "infiniburn" => nbt::Value::String("#minecraft:infiniburn_overworld".to_string()),
-            "logical_height" => nbt::Value::Int(PLOT_BLOCK_HEIGHT),
-            "min_y" => nbt::Value::Int(0),
-            "monster_spawn_block_light_limit" => nbt::Value::Int(0),
-            "monster_spawn_light_level" => nbt::Value::Compound(map !{
-                "max_inclusive" => nbt::Value::Int(7),
-                "min_inclusive" => nbt::Value::Int(0),
-                "type" => nbt::Value::String("minecraft:uniform".to_string())
+        let dimension_nbt = map! {
+            "ambient_light" => fastnbt::Value::Float(1.0),
+            "bed_works" => fastnbt::Value::Byte(1),
+            "coordinate_scale" => fastnbt::Value::Double(1.0),
+            "effects" => fastnbt::Value::String("minecraft:overworld".to_string()),
+            "fixed_time" => fastnbt::Value::Long(6000),
+            "has_ceiling" => fastnbt::Value::Byte(0),
+            "has_raids" => fastnbt::Value::Byte(1),
+            "has_skylight" => fastnbt::Value::Byte(1),
+            "height" => fastnbt::Value::Int(PLOT_BLOCK_HEIGHT),
+            "infiniburn" => fastnbt::Value::String("#minecraft:infiniburn_overworld".to_string()),
+            "logical_height" => fastnbt::Value::Int(PLOT_BLOCK_HEIGHT),
+            "min_y" => fastnbt::Value::Int(0),
+            "monster_spawn_block_light_limit" => fastnbt::Value::Int(0),
+            "monster_spawn_light_level" => fastnbt::Value::Compound(map !{
+                "max_inclusive" => fastnbt::Value::Int(7),
+                "min_inclusive" => fastnbt::Value::Int(0),
+                "type" => fastnbt::Value::String("minecraft:uniform".to_string())
             }),
-            "natural" => nbt::Value::Byte(1),
-            "piglin_safe" => nbt::Value::Byte(0),
-            "respawn_anchor_works" => nbt::Value::Byte(0),
-            "ultrawarm" => nbt::Value::Byte(0)
-        });
+            "natural" => fastnbt::Value::Byte(1),
+            "piglin_safe" => fastnbt::Value::Byte(0),
+            "respawn_anchor_works" => fastnbt::Value::Byte(0),
+            "ultrawarm" => fastnbt::Value::Byte(0)
+        };
         let dimension_types = [CRegistryDataEntry::with_nbt(
             "minecraft:overworld",
             dimension_nbt.clone(),

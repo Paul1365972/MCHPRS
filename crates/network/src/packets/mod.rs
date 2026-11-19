@@ -5,6 +5,7 @@ use crate::nbt_util::NBTCompound;
 
 use super::NetworkState;
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
+use fastnbt::{DeOpts, SerOpts};
 use flate2::bufread::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
@@ -19,6 +20,7 @@ use std::sync::Arc;
 use tracing::{error, trace};
 
 pub const COMPRESSION_THRESHOLD: usize = 256;
+const STRING_TAG: u8 = 8;
 
 #[derive(Debug)]
 pub struct SlotData {
@@ -47,13 +49,13 @@ pub type DecodeResult<T> = std::result::Result<T, PacketDecodeError>;
 pub enum PacketDecodeError {
     Io(io::Error),
     FromUtf8(std::string::FromUtf8Error),
-    Nbt(nbt::Error),
+    Nbt(fastnbt::error::Error),
     UnsupportedSlotComponent(i32),
     VarIntTooBig,
 }
 
-impl From<nbt::Error> for PacketDecodeError {
-    fn from(err: nbt::Error) -> PacketDecodeError {
+impl From<fastnbt::error::Error> for PacketDecodeError {
+    fn from(err: fastnbt::error::Error) -> PacketDecodeError {
         PacketDecodeError::Nbt(err)
     }
 }
@@ -351,17 +353,16 @@ pub trait PacketDecoderExt: Read + Sized {
     }
 
     fn read_nbt_compound(&mut self) -> DecodeResult<Option<NBTCompound>> {
-        let id = self.read_byte()? as u8;
-        if id == 0 {
+        let id = [self.read_byte()? as u8];
+        if id == [0] {
             return Ok(None);
         }
 
-        let compound = match nbt::Value::from_reader(id, self)? {
-            nbt::Value::Compound(compound) => Some(compound),
-            _ => None,
-        };
-
-        Ok(compound)
+        let reader = id.as_slice().chain(self);
+        Ok(Some(fastnbt::from_reader_with_opts(
+            reader,
+            DeOpts::network_nbt(),
+        )?))
     }
 
     fn read_player_property(&mut self) -> DecodeResult<PlayerProperty> {
@@ -609,29 +610,20 @@ pub trait PacketEncoderExt: Write {
     }
 
     fn write_nbt<T: Serialize>(&mut self, nbt: &T) {
-        let mut encoder = nbt::ser::Encoder::new(self, None, true);
-        if let Err(err) = nbt.serialize(&mut encoder) {
+        if let Err(err) = fastnbt::to_writer_with_opts(self, nbt, SerOpts::network_nbt()) {
             error!("There was en error encoding NBT in a packet: {}", err);
         }
     }
-
-    // fn write_nbt_blob(&mut self, nbt_blob: &nbt::Blob)
-    // where
-    //     Self: Sized,
-    // {
-    //     if let Err(err) = nbt_blob.to_writer_headless(self) {
-    //         error!("There was en error encoding NBT in a packet: {}", err);
-    //     }
-    // }
 
     fn write_text_component(&mut self, value: &TextComponent)
     where
         Self: Sized,
     {
         if value.is_text_only() {
-            let value = nbt::Value::String(value.text.clone());
-            self.write_unsigned_byte(value.id());
-            let _ = value.to_writer(self);
+            let text = cesu8::to_java_cesu8(&value.text);
+            self.write_unsigned_byte(STRING_TAG);
+            self.write_unsigned_short(text.len() as u16);
+            self.write_bytes(&text);
         } else {
             self.write_nbt(value);
         }

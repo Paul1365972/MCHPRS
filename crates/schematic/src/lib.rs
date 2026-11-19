@@ -2,6 +2,10 @@
 //! https://github.com/SpongePowered/Schematic-Specification/blob/master/versions/schematic-2.md
 
 use anyhow::{bail, Context, Result};
+use fastnbt::{ByteArray, DeOpts, IntArray, SerOpts, Value};
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
 use itertools::Itertools;
 use mchprs_blocks::block_entities::BlockEntity;
 use mchprs_blocks::blocks::Block;
@@ -11,6 +15,7 @@ use mchprs_world::{World, MC_DATA_VERSION};
 use regex::Regex;
 use rustc_hash::FxHashMap;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -148,16 +153,19 @@ fn parse_block(str: &str) -> Option<Block> {
 }
 
 pub fn load_schematic(path: &Path) -> Result<WorldEditClipboard> {
-    let mut file = File::open(path)?;
-    let nbt = nbt::Blob::from_gzip_reader(&mut file)?;
+    let file = File::open(path)?;
+    let nbt: HashMap<String, Value> = fastnbt::from_reader_with_opts(
+        GzDecoder::new(file),
+        DeOpts::new().max_seq_len(usize::MAX),
+    )?;
 
-    let root = if nbt.content.contains_key("Schematic") {
-        nbt_as!(&nbt["Schematic"], nbt::Value::Compound)
+    let root = if nbt.contains_key("Schematic") {
+        nbt_as!(&nbt["Schematic"], Value::Compound)
     } else {
-        &nbt.content
+        &nbt
     };
 
-    let version = nbt_as!(root["Version"], nbt::Value::Int);
+    let version = nbt_as!(root["Version"], Value::Int);
     match version {
         2 | 3 => load_schematic_sponge(root, version),
         _ => bail!("unknown schematic version: {}", version),
@@ -165,14 +173,12 @@ pub fn load_schematic(path: &Path) -> Result<WorldEditClipboard> {
 }
 
 fn read_block_container(
-    nbt: &nbt::Map<String, nbt::Value>,
+    nbt: &HashMap<String, Value>,
     version: i32,
     size_x: u32,
     size_y: u32,
     size_z: u32,
 ) -> Result<(PalettedBitBuffer, FxHashMap<BlockPos, BlockEntity>)> {
-    use nbt::Value;
-
     let nbt_palette = nbt_as!(&nbt["Palette"], Value::Compound);
     let mut palette: FxHashMap<u32, u32> = FxHashMap::default();
     for (k, v) in nbt_palette {
@@ -235,12 +241,7 @@ fn read_block_container(
     Ok((data, parsed_block_entities))
 }
 
-fn load_schematic_sponge(
-    nbt: &nbt::Map<String, nbt::Value>,
-    version: i32,
-) -> Result<WorldEditClipboard> {
-    use nbt::Value;
-
+fn load_schematic_sponge(nbt: &HashMap<String, Value>, version: i32) -> Result<WorldEditClipboard> {
     let size_x = nbt_as!(nbt["Width"], Value::Short) as u32;
     let size_z = nbt_as!(nbt["Length"], Value::Short) as u32;
     let size_y = nbt_as!(nbt["Height"], Value::Short) as u32;
@@ -310,19 +311,17 @@ struct Metadata {
     offset_z: i32,
 }
 
-/// Used to serialize schematics in NBT. This cannot be used for deserialization because of
-/// [a bug](https://github.com/PistonDevelopers/hematite_nbt/issues/45) in `hematite-nbt`.
+/// Used to serialize schematics in NBT.
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Schematic {
     width: i16,
     length: i16,
     height: i16,
-    palette: nbt::Blob,
+    palette: HashMap<String, i32>,
     metadata: Metadata,
-    #[serde(serialize_with = "nbt::i8_array")]
-    block_data: Vec<i8>,
-    block_entities: Vec<nbt::Blob>,
+    block_data: ByteArray,
+    block_entities: Vec<HashMap<String, Value>>,
     version: i32,
     data_version: i32,
 }
@@ -330,7 +329,7 @@ struct Schematic {
 pub fn save_schematic(path: &Path, clipboard: &WorldEditClipboard) -> Result<()> {
     fs::create_dir_all(path.parent().unwrap())?;
 
-    let mut file = File::create(path)?;
+    let file = File::create(path)?;
     let size_x = clipboard.size_x;
     let size_y = clipboard.size_y;
     let size_z = clipboard.size_z;
@@ -381,16 +380,17 @@ pub fn save_schematic(path: &Path, clipboard: &WorldEditClipboard) -> Result<()>
         }
     }
 
-    let mut encoded_pallete = nbt::Blob::new();
-    for (i, entry) in pallette.iter().enumerate() {
-        encoded_pallete.insert(entry, i as i32)?;
+    let mut encoded_pallete = HashMap::new();
+    for (i, entry) in pallette.into_iter().enumerate() {
+        encoded_pallete.insert(entry, i as i32);
     }
 
     let mut block_entities = Vec::new();
     for (pos, block_entity) in &clipboard.block_entities {
-        if let Some(mut blob) = block_entity.to_nbt(false) {
-            blob.insert("Pos", nbt::Value::IntArray(vec![pos.x, pos.y, pos.z]))?;
-            block_entities.push(blob);
+        if let Some(mut nbt) = block_entity.to_nbt(false) {
+            let pos = IntArray::new(vec![pos.x, pos.y, pos.z]);
+            nbt.insert("Pos".to_owned(), Value::IntArray(pos));
+            block_entities.push(nbt);
         }
     }
 
@@ -403,14 +403,20 @@ pub fn save_schematic(path: &Path, clipboard: &WorldEditClipboard) -> Result<()>
         width: size_x as i16,
         length: size_z as i16,
         height: size_y as i16,
-        block_data: data,
+        block_data: ByteArray::new(data),
         block_entities,
         palette: encoded_pallete,
         metadata,
         version: 2,
         data_version: MC_DATA_VERSION,
     };
-    nbt::to_gzip_writer(&mut file, &schematic, Some("Schematic"))?;
+    let mut encoder = GzEncoder::new(file, Compression::default());
+    fastnbt::to_writer_with_opts(
+        &mut encoder,
+        &schematic,
+        SerOpts::new().root_name("Schematic"),
+    )?;
+    encoder.finish()?;
 
     Ok(())
 }

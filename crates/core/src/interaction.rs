@@ -9,6 +9,7 @@ use mchprs_network::packets::clientbound::{COpenSignEditor, ClientBoundPacket};
 use mchprs_redstone as redstone;
 use mchprs_utils::nbt_unwrap_val;
 use mchprs_world::World;
+use std::collections::HashMap;
 
 pub fn on_use(
     block: Block,
@@ -268,10 +269,13 @@ pub fn get_state_for_placement(
     }
 }
 
-fn read_block_entity_tag(nbt: &nbt::Blob, block_id: &str) -> Option<BlockEntity> {
-    if let nbt::Value::Compound(compound) = &nbt["BlockEntityTag"] {
+fn read_block_entity_tag(
+    nbt: &HashMap<String, fastnbt::Value>,
+    block_id: &str,
+) -> Option<BlockEntity> {
+    if let fastnbt::Value::Compound(compound) = &nbt["BlockEntityTag"] {
         let id = match nbt.get("Id").or_else(|| nbt.get("id")) {
-            Some(id) => nbt_unwrap_val!(id, nbt::Value::String),
+            Some(id) => nbt_unwrap_val!(id, fastnbt::Value::String),
             None => block_id,
         };
         return BlockEntity::from_nbt(id, compound);
@@ -284,7 +288,7 @@ pub fn place_in_world(
     block: Block,
     world: &mut impl World,
     pos: BlockPos,
-    nbt: &Option<nbt::Blob>,
+    nbt: &Option<HashMap<String, fastnbt::Value>>,
     container_items: &[Option<ItemStack>],
 ) {
     if !container_items.is_empty()
@@ -507,7 +511,7 @@ pub fn use_item_on_block(
             && !item
                 .nbt
                 .as_ref()
-                .is_some_and(|blob| blob.content.contains_key("BlockEntityTag"))
+                .is_some_and(|nbt| nbt.contains_key("BlockEntityTag"))
         {
             let open_sign_editor = COpenSignEditor {
                 pos_x: block_pos.x,
