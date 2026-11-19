@@ -52,7 +52,7 @@ paste = { workspace = true }
 [workspace.dependencies]
 toml = "0.9"
 byteorder = "1.4"
-fastnbt = "2.6"
+fastnbt = { git = "https://github.com/Paul1365972/fastnbt", branch = "max-depth" }
 cesu8 = "1.1"
 bitflags = "2.6"
 serde = "1"

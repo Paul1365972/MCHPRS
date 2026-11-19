@@ -611,9 +611,8 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fastnbt"
-version = "2.6.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9dcc36fee27b17c9c183294d6e739cf218b01ce0fc545c31d8be3913d961731"
+version = "2.6.2"
+source = "git+https://github.com/Paul1365972/fastnbt?branch=max-depth#cdfbf7058029b89c6df3587da4047b0734f36d1f"
 dependencies = [
  "byteorder",
  "cesu8",
