@@ -21,6 +21,8 @@ use tracing::{error, trace};
 
 pub const COMPRESSION_THRESHOLD: usize = 256;
 const STRING_TAG: u8 = 8;
+// Vanilla accepts at most 2 MiB of NBT in a packet.
+const NBT_SEQ_LEN_MAX: usize = 2 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct SlotData {
@@ -359,10 +361,8 @@ pub trait PacketDecoderExt: Read + Sized {
         }
 
         let reader = id.as_slice().chain(self);
-        Ok(Some(fastnbt::from_reader_with_opts(
-            reader,
-            DeOpts::network_nbt(),
-        )?))
+        let opts = DeOpts::network_nbt().max_seq_len(NBT_SEQ_LEN_MAX);
+        Ok(Some(fastnbt::from_reader_with_opts(reader, opts)?))
     }
 
     fn read_player_property(&mut self) -> DecodeResult<PlayerProperty> {
