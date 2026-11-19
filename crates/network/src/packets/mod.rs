@@ -21,6 +21,8 @@ use tracing::{error, trace};
 
 pub const COMPRESSION_THRESHOLD: usize = 256;
 const STRING_TAG: u8 = 8;
+// Vanilla saves each nested container as four levels of NBT, which it limits to 512.
+const CONTAINER_DEPTH_MAX: usize = 128;
 // Vanilla accepts at most 2 MiB of NBT in a packet.
 const NBT_SEQ_LEN_MAX: usize = 2 * 1024 * 1024;
 
@@ -54,6 +56,7 @@ pub enum PacketDecodeError {
     Nbt(fastnbt::error::Error),
     UnsupportedSlotComponent(i32),
     VarIntTooBig,
+    ContainerTooDeep,
 }
 
 impl From<fastnbt::error::Error> for PacketDecodeError {
@@ -399,7 +402,7 @@ pub trait PacketDecoderExt: Read + Sized {
             let mut value = Cursor::new(self.read_bytes(value_len as usize)?);
             if component_ty == protocol_id!("minecraft:data_component_type", "minecraft:container")
             {
-                container_items = value.read_container_slots()?;
+                container_items = value.read_container_slots(1)?;
             }
         }
         for _ in 0..num_removed_components {
@@ -413,16 +416,19 @@ pub trait PacketDecoderExt: Read + Sized {
         }))
     }
 
-    fn read_container_slots(&mut self) -> DecodeResult<Vec<Option<SlotData>>> {
+    fn read_container_slots(&mut self, depth: usize) -> DecodeResult<Vec<Option<SlotData>>> {
+        if depth > CONTAINER_DEPTH_MAX {
+            return Err(PacketDecodeError::ContainerTooDeep);
+        }
         let num_slots = self.read_varint()?;
         let mut slots = Vec::new();
         for _ in 0..num_slots {
-            slots.push(self.read_slot_data()?);
+            slots.push(self.read_slot_data(depth)?);
         }
         Ok(slots)
     }
 
-    fn read_slot_data(&mut self) -> DecodeResult<Option<SlotData>> {
+    fn read_slot_data(&mut self, depth: usize) -> DecodeResult<Option<SlotData>> {
         let item_count = self.read_varint()?;
         if item_count <= 0 {
             return Ok(None);
@@ -511,7 +517,7 @@ pub trait PacketDecoderExt: Read + Sized {
                     let _ = self.read_varint()?;
                 }
                 protocol_id!("minecraft:data_component_type", "minecraft:container") => {
-                    container_items = self.read_container_slots()?;
+                    container_items = self.read_container_slots(depth + 1)?;
                 }
                 // If there's a component we can't handle, then there's no way to know how many bytes to skip to the next component
                 _ => return Err(PacketDecodeError::UnsupportedSlotComponent(component_ty)),
