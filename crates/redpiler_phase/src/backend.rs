@@ -1,3 +1,4 @@
+use crate::coalesce::Coalesce;
 use crate::engine::PhaseEngine;
 use mchprs_blocks::BlockPos;
 use mchprs_redpiler::backend::{GraphBackend, GraphContext};
@@ -67,6 +68,7 @@ impl GraphBackend for PhaseBackend {
             Box::new(ConstantFold),
             Box::new(ConstantCoalesce),
             Box::new(PruneOrphans),
+            Box::new(Coalesce),
         ]
     }
 
