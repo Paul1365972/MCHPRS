@@ -5,6 +5,7 @@
 module timer #(
     parameter int DELAY,
     parameter int PENDING_DELAY,
+    parameter int FIRES = pkg::FIRES_ON_EXPIRY,
     localparam logic [DELAY:0] PENDING_TICK = (DELAY + 1)'(1) << PENDING_DELAY
 ) (
     input logic clock,
@@ -19,13 +20,15 @@ module timer #(
     logic scheduled_for_this_tick = 0;
     logic [DELAY-1:0] next_countdown;
 
-    assign fire = firing && scheduled_for_this_tick;
-    assign pending = |countdown || scheduled_for_this_tick;
-
     always_comb begin
+        case (FIRES)
+            pkg::FIRES_IN_PRIORITY: fire = firing;
+            default: fire = firing && scheduled_for_this_tick;
+        endcase
         next_countdown = countdown;
         if (schedule) next_countdown[DELAY-1] = 1'b1;
     end
+    assign pending = |countdown || scheduled_for_this_tick;
 
     always_ff @(posedge clock) begin
         if (tick_start) begin
