@@ -102,7 +102,7 @@ A reset shows every block again.
 The backends differ in how the ticks of one priority run and in when a change updates what it powers.
 For every backend but `vanilla`, these come on top of the differences of [Compiled Plots](#compiled-plots).
 
-| Backend | Ticks of one priority | What a change powers is updated | A build with a race |
+| Backend | Ticks of one redstone tick and priority | What a change powers is updated | A build with a race |
 | --- | --- | --- | --- |
 | [`vanilla`](backends/Vanilla.md) | Run in the order they were scheduled. | At once, in vanilla's update order. | Behaves as in vanilla. |
 | [`direct`](backends/Direct.md) | Run in the order they were scheduled. | Before the next tick runs, in an unspecified order. | Behaves as in vanilla, unless it is [order-dependent](#ticks-and-updates). Then its result is unspecified. |
