@@ -1,5 +1,6 @@
 // Countdown bit k runs out on the (k+1)th tick boundary.
-// Scheduling on that boundary still lands in the top bit after the shift.
+// Scheduling on `tick_start` comes from the previous tick's last phase,
+// so it enters the top bit before the shift.
 // Snapshots read the countdown between ticks.
 module timer #(
     parameter int DELAY,
@@ -16,15 +17,24 @@ module timer #(
     output logic pending
 );
     logic scheduled_for_this_tick = 0;
+    logic [DELAY-1:0] next_countdown;
 
-    assign fire = scheduled_for_this_tick && firing;
-    assign pending = |countdown || (scheduled_for_this_tick && !fire);
+    assign fire = firing && scheduled_for_this_tick;
+    assign pending = |countdown || scheduled_for_this_tick;
+
+    always_comb begin
+        next_countdown = countdown;
+        if (schedule) next_countdown[DELAY-1] = 1'b1;
+    end
 
     always_ff @(posedge clock) begin
-        if (tick_start) countdown <= countdown >> 1;
-        if (schedule) countdown[DELAY-1] <= 1'b1;
-
-        if (tick_start) scheduled_for_this_tick <= countdown[0];
-        else if (fire) scheduled_for_this_tick <= 1'b0;
+        if (tick_start) begin
+            countdown <= next_countdown >> 1;
+            scheduled_for_this_tick <= next_countdown[0];
+        end else begin
+            countdown <= next_countdown;
+            // Keeping `scheduled_for_this_tick` in the condition avoids a shared control set across distant nodes.
+            if (firing && scheduled_for_this_tick) scheduled_for_this_tick <= 1'b0;
+        end
     end
 endmodule
