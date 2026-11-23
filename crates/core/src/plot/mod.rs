@@ -20,6 +20,7 @@ use mchprs_blocks::items::Item;
 use mchprs_blocks::{BlockFace, BlockPos};
 use mchprs_network::packets::clientbound::*;
 use mchprs_network::packets::serverbound::SUseItemOn;
+use mchprs_network::packets::PacketEncoder;
 use mchprs_network::PlayerPacketSender;
 use mchprs_redpiler::{Compiler, CompilerOptions};
 use mchprs_save_data::plot_data::{ChunkData, PlotData, Tps, WorldSendRate};
@@ -337,6 +338,16 @@ impl Plot {
             message,
         );
         self.message_sender.send(broadcast_message).unwrap();
+    }
+
+    fn send_packets_to_others(&self, player: usize, packets: &[&PacketEncoder]) {
+        for (idx, other_player) in self.players.iter().enumerate() {
+            if idx != player {
+                for packet in packets {
+                    other_player.client.send_packet(packet);
+                }
+            }
+        }
     }
 
     pub fn broadcast_plot_chat_message(&mut self, message: &str) {
@@ -675,12 +686,7 @@ impl Plot {
             disable_relative_volume: false,
         }
         .encode();
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player].client.send_packet(&effect);
-        }
+        self.send_packets_to_others(player, &[&effect]);
     }
 
     /// After an expensive operation or change in timings, it's important to

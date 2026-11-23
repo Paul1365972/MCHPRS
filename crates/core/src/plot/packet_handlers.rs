@@ -24,26 +24,12 @@ impl Plot {
 
     fn send_hand_items_to_others(&mut self, player: usize) {
         let entity_equipment = self.players[player].equippment_packet().encode();
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player]
-                .client
-                .send_packet(&entity_equipment);
-        }
+        self.send_packets_to_others(player, &[&entity_equipment]);
     }
 
     pub(super) fn send_metadata_to_others(&mut self, player: usize) {
         let entity_metadata = self.players[player].metadata_packet().encode();
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player]
-                .client
-                .send_packet(&entity_metadata);
-        }
+        self.send_packets_to_others(player, &[&entity_metadata]);
     }
 }
 
@@ -154,14 +140,7 @@ impl ServerBoundPacketHandler for Plot {
             animation: animation_id,
         }
         .encode();
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player]
-                .client
-                .send_packet(&entity_animation);
-        }
+        self.send_packets_to_others(player, &[&entity_animation]);
     }
 
     fn handle_use_item_on(&mut self, use_item_on: SUseItemOn, player: usize) {
@@ -241,12 +220,7 @@ impl ServerBoundPacketHandler for Plot {
             }
             .encode(),
         };
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player].client.send_packet(&packet);
-        }
+        self.send_packets_to_others(player, &[&packet]);
         self.on_player_move(player, old, new);
     }
 
@@ -296,15 +270,7 @@ impl ServerBoundPacketHandler for Plot {
             head_yaw: player_position_and_rotation.yaw,
         }
         .encode();
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player].client.send_packet(&packet);
-            self.players[other_player]
-                .client
-                .send_packet(&entity_head_look);
-        }
+        self.send_packets_to_others(player, &[&packet, &entity_head_look]);
         self.on_player_move(player, old, new);
     }
 
@@ -324,17 +290,7 @@ impl ServerBoundPacketHandler for Plot {
             head_yaw: player_rotation.yaw,
         }
         .encode();
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player]
-                .client
-                .send_packet(&rotation_packet);
-            self.players[other_player]
-                .client
-                .send_packet(&entity_head_look);
-        }
+        self.send_packets_to_others(player, &[&rotation_packet, &entity_head_look]);
     }
 
     fn handle_set_player_on_ground(&mut self, player_movement: SSetPlayerOnGround, player: usize) {
@@ -401,14 +357,7 @@ impl ServerBoundPacketHandler for Plot {
             }],
         }
         .encode();
-        for other_player in 0..self.players.len() {
-            if player == other_player {
-                continue;
-            };
-            self.players[other_player]
-                .client
-                .send_packet(&entity_equipment);
-        }
+        self.send_packets_to_others(player, &[&entity_equipment]);
         self.players[player].selected_slot = held_item_change.slot as u32;
     }
 
