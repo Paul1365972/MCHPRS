@@ -33,7 +33,7 @@ impl ItemStack {
 
         let mut container_slots = Vec::new();
         if items_needed > 0 {
-            for (_slot, items_added) in (0..items_needed).step_by(64).enumerate() {
+            for items_added in (0..items_needed).step_by(64) {
                 let count = (items_needed - items_added).min(64);
                 container_slots.push(Some(ItemStack {
                     item_type: Item::Redstone,

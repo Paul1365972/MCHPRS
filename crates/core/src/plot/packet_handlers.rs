@@ -470,10 +470,7 @@ fn item_stack_from_slot_data(slot_data: &SlotData) -> ItemStack {
         container_slots: slot_data
             .container_items
             .iter()
-            .map(|slot| {
-                slot.as_ref()
-                    .map(|slot_data| item_stack_from_slot_data(slot_data))
-            })
+            .map(|slot| slot.as_ref().map(item_stack_from_slot_data))
             .collect(),
     }
 }

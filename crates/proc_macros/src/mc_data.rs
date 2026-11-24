@@ -49,11 +49,12 @@ static REGISTRY: LazyLock<FxHashMap<String, Registry>> = LazyLock::new(|| {
     serde_json::from_str(&path).unwrap()
 });
 
-static PACKETS: LazyLock<FxHashMap<String, FxHashMap<String, FxHashMap<String, RegistryEntry>>>> =
-    LazyLock::new(|| {
-        let path = std::fs::read_to_string(mc_data_path("packets.json")).unwrap();
-        serde_json::from_str(&path).unwrap()
-    });
+type PacketIds = FxHashMap<String, RegistryEntry>;
+
+static PACKETS: LazyLock<FxHashMap<String, FxHashMap<String, PacketIds>>> = LazyLock::new(|| {
+    let path = std::fs::read_to_string(mc_data_path("packets.json")).unwrap();
+    serde_json::from_str(&path).unwrap()
+});
 
 fn parse_props(input: &str) -> IResult<&str, HashMap<&str, &str>> {
     let (input, items) = separated_list1(
