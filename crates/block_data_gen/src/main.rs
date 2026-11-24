@@ -303,7 +303,7 @@ fn generate_get_name(blocks: &[ProcessedBlock]) -> TokenStream {
 }
 
 fn generate_get_item(
-    block_to_item: &Vec<(usize, usize)>,
+    block_to_item: &[(usize, usize)],
     blocks: &[ProcessedBlock],
     items: &[ProcessedItem],
 ) -> TokenStream {
@@ -850,7 +850,7 @@ fn generate_module(
     blocks: &[ProcessedBlock],
     prop_types: &[(String, Vec<String>)],
     items: &[ProcessedItem],
-    block_to_item: &Vec<(usize, usize)>,
+    block_to_item: &[(usize, usize)],
 ) -> TokenStream {
     let block_enum = generate_block_enum(blocks);
 
@@ -880,7 +880,7 @@ fn generate_module(
     let flip = generate_flip(blocks);
     let get_id = generate_get_id(blocks);
     let from_id = generate_from_id(blocks);
-    let get_item = generate_get_item(&block_to_item, blocks, items);
+    let get_item = generate_get_item(block_to_item, blocks, items);
     let is_wood = generate_is_attr(blocks, "is_wood", |block| block.attrs.wood, None);
     let is_wool = generate_is_attr(blocks, "is_wool", |block| block.attrs.wool, None);
     let is_stone = generate_is_attr(blocks, "is_stone", |block| block.attrs.stone, None);
