@@ -18,6 +18,7 @@ use mchprs_world::{for_each_block_mut_optimized, World};
 use rand::RngExt;
 use std::collections::HashMap;
 use std::fmt;
+use std::mem;
 use std::ops::RangeInclusive;
 use std::str::FromStr;
 use std::sync::LazyLock;
@@ -815,13 +816,39 @@ pub struct WorldEditPattern {
 }
 
 #[derive(Debug, Clone)]
-pub struct WorldEditMask {
-    block_ids: Vec<u32>,
+enum WorldEditMaskPart {
+    StateId(u32),
+    Type {
+        discriminant: mem::Discriminant<Block>,
+        required_properties: Vec<(String, String)>,
+    },
 }
 
-struct ParsedPart {
+#[derive(Debug, Clone)]
+pub struct WorldEditMask {
+    parts: Vec<WorldEditMaskPart>,
+}
+
+enum ParsedBlock<'a> {
+    StateId(u32),
+    Named {
+        block: Block,
+        properties: Vec<(&'a str, &'a str)>,
+    },
+}
+
+impl ParsedBlock<'_> {
+    fn block_id(&self) -> u32 {
+        match self {
+            ParsedBlock::StateId(block_id) => *block_id,
+            ParsedBlock::Named { block, .. } => block.get_id(),
+        }
+    }
+}
+
+struct ParsedPart<'a> {
     weight: f64,
-    block: Block,
+    block: ParsedBlock<'a>,
 }
 
 fn pattern_parts(pattern: &str) -> impl Iterator<Item = &str> {
@@ -843,7 +870,7 @@ fn is_ascii_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-fn parse_part(part: &str) -> PatternParseResult<ParsedPart> {
+fn parse_part(part: &str) -> PatternParseResult<ParsedPart<'_>> {
     let invalid = || PatternParseError::InvalidPattern(part.to_owned());
     let unknown = || PatternParseError::UnknownBlock(part.to_owned());
 
@@ -867,11 +894,10 @@ fn parse_part(part: &str) -> PatternParseResult<ParsedPart> {
     let block = match block.strip_prefix('=') {
         Some(state_id) if is_ascii_digits(state_id) => {
             let id = state_id.parse().map_err(|_| invalid())?;
-            let block = Block::from_id(id);
-            if block.get_id() != id {
+            if Block::from_id(id).get_id() != id {
                 return Err(unknown());
             }
-            block
+            ParsedBlock::StateId(id)
         }
         Some(_) => return Err(invalid()),
         None => {
@@ -882,14 +908,17 @@ fn parse_part(part: &str) -> PatternParseResult<ParsedPart> {
                 }
             })?;
             let mut block = state.default_block().ok_or_else(unknown)?;
-            for (name, value) in state.properties {
+            for &(name, value) in &state.properties {
                 if !block.set_property(name, value) {
                     return Err(PatternParseError::InvalidProperty(format!(
                         "{name}={value}"
                     )));
                 }
             }
-            block
+            ParsedBlock::Named {
+                block,
+                properties: state.properties,
+            }
         }
     };
 
@@ -908,7 +937,7 @@ impl FromStr for WorldEditPattern {
                 weight_total += parsed.weight;
                 parts.push(WorldEditPatternPart {
                     weight_cumulative: weight_total,
-                    block_id: parsed.block.get_id(),
+                    block_id: parsed.block.block_id(),
                 });
             }
         }
@@ -936,16 +965,49 @@ impl FromStr for WorldEditMask {
     type Err = PatternParseError;
 
     fn from_str(mask: &str) -> PatternParseResult<WorldEditMask> {
-        let block_ids = pattern_parts(mask)
-            .map(|part| Ok(parse_part(part)?.block.get_id()))
+        let parts = pattern_parts(mask)
+            .map(|part| {
+                Ok(match parse_part(part)?.block {
+                    ParsedBlock::StateId(block_id) => WorldEditMaskPart::StateId(block_id),
+                    ParsedBlock::Named { block, properties } => WorldEditMaskPart::Type {
+                        discriminant: mem::discriminant(&block),
+                        required_properties: properties
+                            .into_iter()
+                            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                            .collect(),
+                    },
+                })
+            })
             .collect::<PatternParseResult<_>>()?;
-        Ok(WorldEditMask { block_ids })
+        Ok(WorldEditMask { parts })
     }
 }
 
 impl WorldEditMask {
-    pub fn matches(&self, block: Block) -> bool {
-        self.block_ids.contains(&block.get_id())
+    pub fn matches(&self, block_id: u32) -> bool {
+        let block = Block::from_id(block_id);
+        self.parts.iter().any(|part| part.matches(block_id, block))
+    }
+}
+
+impl WorldEditMaskPart {
+    fn matches(&self, block_id: u32, block: Block) -> bool {
+        match self {
+            WorldEditMaskPart::StateId(state_id) => block_id == *state_id,
+            WorldEditMaskPart::Type {
+                discriminant,
+                required_properties,
+            } => {
+                if mem::discriminant(&block) != *discriminant {
+                    return false;
+                }
+                let mut required = block;
+                for (name, value) in required_properties {
+                    required.set_property(name, value);
+                }
+                required == block
+            }
+        }
     }
 }
 

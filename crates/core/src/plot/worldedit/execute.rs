@@ -89,7 +89,7 @@ pub(super) fn execute_replace(ctx: CommandExecuteContext<'_>) {
             for z in operation.z_range() {
                 let block_pos = BlockPos::new(x, y, z);
 
-                if filter.matches(ctx.plot.get_block(block_pos)) {
+                if filter.matches(ctx.plot.get_block_raw(block_pos)) {
                     let block_id = pattern.pick().get_id();
 
                     if ctx.plot.set_block_raw(block_pos, block_id) {
@@ -120,7 +120,7 @@ pub(super) fn execute_count(ctx: CommandExecuteContext<'_>) {
         for y in operation.y_range() {
             for z in operation.z_range() {
                 let block_pos = BlockPos::new(x, y, z);
-                if filter.matches(ctx.plot.get_block(block_pos)) {
+                if filter.matches(ctx.plot.get_block_raw(block_pos)) {
                     blocks_counted += 1;
                 }
             }
