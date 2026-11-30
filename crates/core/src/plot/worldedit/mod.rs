@@ -771,9 +771,9 @@ static ALIASES: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(||
 });
 
 #[derive(Debug, Clone)]
-pub struct WorldEditPatternPart {
-    pub weight: f32,
-    pub block_id: u32,
+struct WorldEditPatternPart {
+    weight_cumulative: f32,
+    block_id: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -802,7 +802,8 @@ pub type PatternParseResult<T> = std::result::Result<T, PatternParseError>;
 
 #[derive(Debug, Clone)]
 pub struct WorldEditPattern {
-    pub parts: Vec<WorldEditPatternPart>,
+    parts: Vec<WorldEditPatternPart>,
+    weight_total: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -859,43 +860,36 @@ impl FromStr for WorldEditPattern {
     type Err = PatternParseError;
 
     fn from_str(pattern_str: &str) -> PatternParseResult<WorldEditPattern> {
-        let mut pattern = WorldEditPattern { parts: Vec::new() };
+        let mut parts = Vec::new();
+        let mut weight_total = 0.0;
         for part in pattern_str.split(',') {
             let parsed = parse_part(part)?;
-            pattern.parts.push(WorldEditPatternPart {
-                weight: parsed.weight,
-                block_id: parsed.block.get_id(),
-            });
+            if parsed.weight > 0.0 {
+                weight_total += parsed.weight;
+                parts.push(WorldEditPatternPart {
+                    weight_cumulative: weight_total,
+                    block_id: parsed.block.get_id(),
+                });
+            }
         }
 
-        Ok(pattern)
+        if parts.is_empty() || !weight_total.is_finite() {
+            return Err(PatternParseError::InvalidPattern(pattern_str.to_owned()));
+        }
+        Ok(WorldEditPattern {
+            parts,
+            weight_total,
+        })
     }
 }
 
 impl WorldEditPattern {
     pub fn pick(&self) -> Block {
-        let mut weight_sum = 0.0;
-        for part in &self.parts {
-            weight_sum += part.weight;
-        }
-
-        let mut rng = rand::rng();
-        let mut random = rng.random_range(0.0..weight_sum);
-
-        let mut selected = &WorldEditPatternPart {
-            block_id: 0,
-            weight: 0.0,
-        };
-
-        for part in &self.parts {
-            random -= part.weight;
-            if random <= 0.0 {
-                selected = part;
-                break;
-            }
-        }
-
-        Block::from_id(selected.block_id)
+        let random = rand::rng().random_range(0.0..=self.weight_total);
+        let picked_idx = self
+            .parts
+            .partition_point(|part| part.weight_cumulative < random);
+        Block::from_id(self.parts[picked_idx].block_id)
     }
 }
 
