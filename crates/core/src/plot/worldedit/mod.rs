@@ -821,13 +821,16 @@ impl FromStr for WorldEditPattern {
                 .ok_or_else(|| PatternParseError::InvalidPattern(part.to_owned()))?;
 
             let block = if pattern_match.get(4).is_some() {
-                Block::from_id(
-                    pattern_match
-                        .get(5)
-                        .map_or("0", |m| m.as_str())
-                        .parse::<u32>()
-                        .unwrap(),
-                )
+                let id = pattern_match
+                    .get(5)
+                    .map_or("0", |m| m.as_str())
+                    .parse::<u32>()
+                    .map_err(|_| PatternParseError::InvalidPattern(part.to_owned()))?;
+                let block = Block::from_id(id);
+                if block.get_id() != id {
+                    return Err(PatternParseError::UnknownBlock(part.to_owned()));
+                }
+                block
             } else {
                 let mut block_name = pattern_match.get(5).unwrap().as_str().to_string();
                 if !block_name.contains(':') {
