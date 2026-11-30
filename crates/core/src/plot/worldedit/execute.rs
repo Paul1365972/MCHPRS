@@ -10,6 +10,7 @@ use mchprs_blocks::{BlockDirection, BlockFace, BlockFacing, BlockPos};
 use mchprs_network::packets::clientbound::*;
 use mchprs_schematic::{load_schematic, paste_clipboard, save_schematic, WorldEditClipboard};
 use mchprs_text::{ColorCode, TextComponentBuilder};
+use regex::Regex;
 use std::path::PathBuf;
 use std::time::Instant;
 use tracing::error;

@@ -7,6 +7,7 @@ use super::{Plot, PlotWorld};
 use crate::player::{PacketSender, Player, PlayerPos};
 use execute::*;
 use mchprs_blocks::block_entities::{BlockEntity, ContainerType};
+use mchprs_blocks::block_state::{BlockState, BlockStateError};
 use mchprs_blocks::blocks::Block;
 use mchprs_blocks::{BlockFacing, BlockPos};
 use mchprs_network::packets::clientbound::{CCommandsNode, CDeclareCommandsNodeParser};
@@ -15,7 +16,6 @@ use mchprs_utils::map;
 use mchprs_world::storage::PalettedBitBuffer;
 use mchprs_world::{for_each_block_mut_optimized, World};
 use rand::RngExt;
-use regex::Regex;
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::RangeInclusive;
@@ -772,7 +772,7 @@ static ALIASES: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(||
 
 #[derive(Debug, Clone)]
 struct WorldEditPatternPart {
-    weight_cumulative: f32,
+    weight_cumulative: f64,
     block_id: u32,
 }
 
@@ -787,6 +787,8 @@ pub struct WorldEditUndo {
 pub enum PatternParseError {
     UnknownBlock(String),
     InvalidPattern(String),
+    InvalidProperty(String),
+    DuplicateProperty(String),
 }
 
 impl fmt::Display for PatternParseError {
@@ -794,6 +796,12 @@ impl fmt::Display for PatternParseError {
         match self {
             PatternParseError::UnknownBlock(block) => write!(f, "unknown block: {}", block),
             PatternParseError::InvalidPattern(pattern) => write!(f, "invalid pattern: {}", pattern),
+            PatternParseError::InvalidProperty(property) => {
+                write!(f, "invalid property: {}", property)
+            }
+            PatternParseError::DuplicateProperty(property) => {
+                write!(f, "duplicate property: {}", property)
+            }
         }
     }
 }
@@ -803,7 +811,7 @@ pub type PatternParseResult<T> = std::result::Result<T, PatternParseError>;
 #[derive(Debug, Clone)]
 pub struct WorldEditPattern {
     parts: Vec<WorldEditPatternPart>,
-    weight_total: f32,
+    weight_total: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -812,46 +820,78 @@ pub struct WorldEditMask {
 }
 
 struct ParsedPart {
-    weight: f32,
+    weight: f64,
     block: Block,
 }
 
+fn pattern_parts(pattern: &str) -> impl Iterator<Item = &str> {
+    let mut in_properties = false;
+    let mut in_sign_lines = false;
+    pattern.split(move |ch| {
+        match ch {
+            '[' if !in_sign_lines => in_properties = true,
+            ']' => in_properties = false,
+            '|' if !in_properties => in_sign_lines = true,
+            ',' if !in_properties => in_sign_lines = false,
+            _ => {}
+        }
+        ch == ',' && !in_properties
+    })
+}
+
+fn is_ascii_digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 fn parse_part(part: &str) -> PatternParseResult<ParsedPart> {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(([0-9]+(\.[0-9]+)?)%)?(=)?([0-9]+|(minecraft:)?[a-zA-Z_]+)(:([0-9]+)|\[(([a-zA-Z_]+=[a-zA-Z0-9]+,?)+?)\])?((\|([^|]*?)){1,4})?$").unwrap()
-    });
+    let invalid = || PatternParseError::InvalidPattern(part.to_owned());
+    let unknown = || PatternParseError::UnknownBlock(part.to_owned());
 
-    let pattern_match = RE
-        .captures(part)
-        .ok_or_else(|| PatternParseError::InvalidPattern(part.to_owned()))?;
-
-    let block = if pattern_match.get(4).is_some() {
-        let id = pattern_match
-            .get(5)
-            .map_or("0", |m| m.as_str())
-            .parse::<u32>()
-            .map_err(|_| PatternParseError::InvalidPattern(part.to_owned()))?;
-        let block = Block::from_id(id);
-        if block.get_id() != id {
-            return Err(PatternParseError::UnknownBlock(part.to_owned()));
-        }
-        block
-    } else {
-        let mut block_name = pattern_match.get(5).unwrap().as_str().to_string();
-        if !block_name.contains(':') {
-            block_name.insert_str(0, "minecraft:");
-        }
-
-        Block::from_name(&block_name)
-            .ok_or_else(|| PatternParseError::UnknownBlock(part.to_owned()))?
+    let (weighted_block, sign_lines) = part.split_once('|').unwrap_or((part, ""));
+    if sign_lines.matches('|').count() > 3 {
+        return Err(invalid());
+    }
+    let (weight, block) = weighted_block
+        .split_once('%')
+        .unwrap_or(("100", weighted_block));
+    let weight = weight
+        .parse::<f64>()
+        .ok()
+        .filter(|weight| weight.is_finite() && weight.is_sign_positive())
+        .ok_or_else(invalid)?;
+    let block = match block.rsplit_once(':') {
+        Some((block, data)) if !block.ends_with(']') && is_ascii_digits(data) => block,
+        _ => block,
     };
 
-    let weight = pattern_match
-        .get(2)
-        .map_or("100", |m| m.as_str())
-        .parse::<f32>()
-        .unwrap()
-        / 100.0;
+    let block = match block.strip_prefix('=') {
+        Some(state_id) if is_ascii_digits(state_id) => {
+            let id = state_id.parse().map_err(|_| invalid())?;
+            let block = Block::from_id(id);
+            if block.get_id() != id {
+                return Err(unknown());
+            }
+            block
+        }
+        Some(_) => return Err(invalid()),
+        None => {
+            let state = BlockState::parse(block).map_err(|err| match err {
+                BlockStateError::Malformed => invalid(),
+                BlockStateError::DuplicateProperty(name) => {
+                    PatternParseError::DuplicateProperty(name.to_owned())
+                }
+            })?;
+            let mut block = state.default_block().ok_or_else(unknown)?;
+            for (name, value) in state.properties {
+                if !block.set_property(name, value) {
+                    return Err(PatternParseError::InvalidProperty(format!(
+                        "{name}={value}"
+                    )));
+                }
+            }
+            block
+        }
+    };
 
     Ok(ParsedPart { weight, block })
 }
@@ -859,10 +899,10 @@ fn parse_part(part: &str) -> PatternParseResult<ParsedPart> {
 impl FromStr for WorldEditPattern {
     type Err = PatternParseError;
 
-    fn from_str(pattern_str: &str) -> PatternParseResult<WorldEditPattern> {
+    fn from_str(pattern: &str) -> PatternParseResult<WorldEditPattern> {
         let mut parts = Vec::new();
         let mut weight_total = 0.0;
-        for part in pattern_str.split(',') {
+        for part in pattern_parts(pattern) {
             let parsed = parse_part(part)?;
             if parsed.weight > 0.0 {
                 weight_total += parsed.weight;
@@ -872,9 +912,8 @@ impl FromStr for WorldEditPattern {
                 });
             }
         }
-
         if parts.is_empty() || !weight_total.is_finite() {
-            return Err(PatternParseError::InvalidPattern(pattern_str.to_owned()));
+            return Err(PatternParseError::InvalidPattern(pattern.to_owned()));
         }
         Ok(WorldEditPattern {
             parts,
@@ -897,8 +936,7 @@ impl FromStr for WorldEditMask {
     type Err = PatternParseError;
 
     fn from_str(mask: &str) -> PatternParseResult<WorldEditMask> {
-        let block_ids = mask
-            .split(',')
+        let block_ids = pattern_parts(mask)
             .map(|part| Ok(parse_part(part)?.block.get_id()))
             .collect::<PatternParseResult<_>>()?;
         Ok(WorldEditMask { block_ids })
