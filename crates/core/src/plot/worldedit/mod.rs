@@ -208,7 +208,7 @@ enum Argument {
     Direction(BlockFacing),
     DirectionVector(BlockPos),
     Pattern(WorldEditPattern),
-    Mask(WorldEditPattern),
+    Mask(WorldEditMask),
     String(String),
     ContainerType(ContainerType),
 }
@@ -242,7 +242,7 @@ impl Argument {
         }
     }
 
-    fn unwrap_mask(&self) -> &WorldEditPattern {
+    fn unwrap_mask(&self) -> &WorldEditMask {
         match self {
             Argument::Mask(val) => val,
             _ => panic!("Argument was not a Mask"),
@@ -311,9 +311,8 @@ impl Argument {
                 Ok(pattern) => Ok(Argument::Pattern(pattern)),
                 Err(err) => Err(ArgumentParseError::new(arg_type, &err.to_string())),
             },
-            // Masks are net yet implemented, so in the meantime they can be treated as patterns
-            ArgumentType::Mask => match WorldEditPattern::from_str(arg) {
-                Ok(pattern) => Ok(Argument::Mask(pattern)),
+            ArgumentType::Mask => match WorldEditMask::from_str(arg) {
+                Ok(mask) => Ok(Argument::Mask(mask)),
                 Err(err) => Err(ArgumentParseError::new(arg_type, &err.to_string())),
             },
             ArgumentType::String => Ok(Argument::String(arg.to_owned())),
@@ -806,51 +805,66 @@ pub struct WorldEditPattern {
     pub parts: Vec<WorldEditPatternPart>,
 }
 
+#[derive(Debug, Clone)]
+pub struct WorldEditMask {
+    block_ids: Vec<u32>,
+}
+
+struct ParsedPart {
+    weight: f32,
+    block: Block,
+}
+
+fn parse_part(part: &str) -> PatternParseResult<ParsedPart> {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(([0-9]+(\.[0-9]+)?)%)?(=)?([0-9]+|(minecraft:)?[a-zA-Z_]+)(:([0-9]+)|\[(([a-zA-Z_]+=[a-zA-Z0-9]+,?)+?)\])?((\|([^|]*?)){1,4})?$").unwrap()
+    });
+
+    let pattern_match = RE
+        .captures(part)
+        .ok_or_else(|| PatternParseError::InvalidPattern(part.to_owned()))?;
+
+    let block = if pattern_match.get(4).is_some() {
+        let id = pattern_match
+            .get(5)
+            .map_or("0", |m| m.as_str())
+            .parse::<u32>()
+            .map_err(|_| PatternParseError::InvalidPattern(part.to_owned()))?;
+        let block = Block::from_id(id);
+        if block.get_id() != id {
+            return Err(PatternParseError::UnknownBlock(part.to_owned()));
+        }
+        block
+    } else {
+        let mut block_name = pattern_match.get(5).unwrap().as_str().to_string();
+        if !block_name.contains(':') {
+            block_name.insert_str(0, "minecraft:");
+        }
+
+        Block::from_name(&block_name)
+            .ok_or_else(|| PatternParseError::UnknownBlock(part.to_owned()))?
+    };
+
+    let weight = pattern_match
+        .get(2)
+        .map_or("100", |m| m.as_str())
+        .parse::<f32>()
+        .unwrap()
+        / 100.0;
+
+    Ok(ParsedPart { weight, block })
+}
+
 impl FromStr for WorldEditPattern {
     type Err = PatternParseError;
 
     fn from_str(pattern_str: &str) -> PatternParseResult<WorldEditPattern> {
         let mut pattern = WorldEditPattern { parts: Vec::new() };
         for part in pattern_str.split(',') {
-            static RE: LazyLock<Regex> = LazyLock::new(|| {
-                Regex::new(r"^(([0-9]+(\.[0-9]+)?)%)?(=)?([0-9]+|(minecraft:)?[a-zA-Z_]+)(:([0-9]+)|\[(([a-zA-Z_]+=[a-zA-Z0-9]+,?)+?)\])?((\|([^|]*?)){1,4})?$").unwrap()
-            });
-
-            let pattern_match = RE
-                .captures(part)
-                .ok_or_else(|| PatternParseError::InvalidPattern(part.to_owned()))?;
-
-            let block = if pattern_match.get(4).is_some() {
-                let id = pattern_match
-                    .get(5)
-                    .map_or("0", |m| m.as_str())
-                    .parse::<u32>()
-                    .map_err(|_| PatternParseError::InvalidPattern(part.to_owned()))?;
-                let block = Block::from_id(id);
-                if block.get_id() != id {
-                    return Err(PatternParseError::UnknownBlock(part.to_owned()));
-                }
-                block
-            } else {
-                let mut block_name = pattern_match.get(5).unwrap().as_str().to_string();
-                if !block_name.contains(':') {
-                    block_name.insert_str(0, "minecraft:");
-                }
-
-                Block::from_name(&block_name)
-                    .ok_or_else(|| PatternParseError::UnknownBlock(part.to_owned()))?
-            };
-
-            let weight = pattern_match
-                .get(2)
-                .map_or("100", |m| m.as_str())
-                .parse::<f32>()
-                .unwrap()
-                / 100.0;
-
+            let parsed = parse_part(part)?;
             pattern.parts.push(WorldEditPatternPart {
-                weight,
-                block_id: block.get_id(),
+                weight: parsed.weight,
+                block_id: parsed.block.get_id(),
             });
         }
 
@@ -859,11 +873,6 @@ impl FromStr for WorldEditPattern {
 }
 
 impl WorldEditPattern {
-    pub fn matches(&self, block: Block) -> bool {
-        let block_id = block.get_id();
-        self.parts.iter().any(|part| part.block_id == block_id)
-    }
-
     pub fn pick(&self) -> Block {
         let mut weight_sum = 0.0;
         for part in &self.parts {
@@ -887,6 +896,24 @@ impl WorldEditPattern {
         }
 
         Block::from_id(selected.block_id)
+    }
+}
+
+impl FromStr for WorldEditMask {
+    type Err = PatternParseError;
+
+    fn from_str(mask: &str) -> PatternParseResult<WorldEditMask> {
+        let block_ids = mask
+            .split(',')
+            .map(|part| Ok(parse_part(part)?.block.get_id()))
+            .collect::<PatternParseResult<_>>()?;
+        Ok(WorldEditMask { block_ids })
+    }
+}
+
+impl WorldEditMask {
+    pub fn matches(&self, block: Block) -> bool {
+        self.block_ids.contains(&block.get_id())
     }
 }
 
