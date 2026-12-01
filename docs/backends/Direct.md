@@ -21,17 +21,17 @@ A *step* is one scheduled tick running, together with the updates that follow fr
 Two things inside a step are left open:
 
 1. The order in which the powered components are updated.
-2. Whether a component is updated once or twice when the same change reaches both its rear and its side input.
+2. Whether a component is updated once or twice when the same change reaches both its rear and its side input, and in which order when twice.
 
 Everything else is fixed.
 
 ### Consequences
 
-- The ticks scheduled by one step stay together. They run before the ticks scheduled by any later step.
-- A graph can have several valid tick orders. They lead to different results only if the build is [locational](../Semantics.md#ticks-and-updates).
-- Which valid tick order runs can change from one compile to the next, so a locational build is not guaranteed to behave the same after a recompile.
+- The ticks that one step schedules for the same redstone tick and priority stay together. They run before the ticks that any later step schedules for that redstone tick and priority.
+- A graph can have several valid tick orders. Unless nodes were [merged](#coalesce), they lead to different results only if the build is [order-dependent](../Semantics.md#ticks-and-updates).
+- Which valid tick order runs can change from one compile to the next, so an order-dependent build is not guaranteed to behave the same after a recompile.
 
-A build that is not locational behaves as in vanilla, except for some builds with [lamps](../Semantics.md#lamps).
+A build that is not order-dependent behaves as in vanilla, except for some builds with [lamps](../Semantics.md#lamps).
 
 ## Passes
 
@@ -48,6 +48,8 @@ With it, it runs these [passes](../Circuits.md#passes) in order:
 
 A merged node ticks once where its nodes tick one after another.
 Each of them updates the nodes it powers, so these are scheduled node by node, and the merged node has to schedule them in the same order from one list of links.
+`direct` updates a changed node's targets in graph link order, one link at a time, so a merged node's links cannot be reordered freely after `coalesce`.
+That is why `sort-links` runs before `coalesce`.
 
 `coalesce` puts the nodes of a merged node in an order.
 Nodes that could change are merged only if both of the following hold:

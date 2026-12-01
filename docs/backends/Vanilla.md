@@ -11,8 +11,8 @@ The server does not offer it. [rilc](../rilc.md) and the [library](../Library.md
 The same as a plot without Redpiler, which is the [baseline](../Semantics.md#baseline-requirements).
 
 Ticks run by redstone tick, then by priority, then in the order they were scheduled.
-A changed block updates its neighbours at once, in vanilla's order of positions.
-So a [locational](../Semantics.md#ticks-and-updates) build behaves as in vanilla at the same position and facing.
+A changed block updates its neighbours at once, in vanilla's update order.
+So even an [order-dependent](../Semantics.md#ticks-and-updates) build behaves as in vanilla at the same position and facing.
 
 ## Limits
 

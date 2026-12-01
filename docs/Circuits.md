@@ -53,6 +53,8 @@ An input is on when it is above 0.
 
 A node has at most one link of each kind into another node, since of two only the one with the lower weight could decide the input.
 `Graph::add_link` is the only way to add a link. Where the graph already holds a link with the same source, target and kind, that link keeps its place among the links of its source and takes the lower of the two weights.
+`Circuit::new` keeps each node's outgoing links in graph order.
+`direct` and `reference` update a changed node's targets in that order, one link at a time.
 
 ## Ports and Observed Nodes
 
@@ -127,16 +129,16 @@ How the ticks of one priority run, and when a change updates what it powers, is 
 A pass rewrites the graph before the backend builds it.
 Passes are the types in the modules of `mchprs_redpiler::passes` that implement `Pass`.
 A backend chooses which passes it runs and in which order; its page lists them.
-A pass must not change the result of a build that is not locational.
-It may change the result of a locational build, the same way a recompile can, but only to a result that a valid tick order of the original graph gives.
+A pass must not change the result of a build that is not [order-dependent](Semantics.md#ticks-and-updates).
+It may change the result of an order-dependent build, the same way a recompile can, but only to a result that a valid tick order of the original graph gives.
 
 | Pass | Effect |
 | --- | --- |
 | `fold` | Turns every node whose state the analysis below proves fixed into a constant and removes its incoming links. Inputs and nodes with a pending tick are not folded. Also removes every link whose weight is at least the highest strength its source can reach. |
 | `unify-constants` | Moves the links of all constants to a single constant of strength 15 and raises each weight by the strength its constant lacked. A link that carried no strength is removed. Constants that are neither ports nor observed are removed. |
 | `prune-orphans` | Removes every node that is not observed, has no pending tick and does not lead to such a node through links. |
-| `sort-links` | Sorts the links of every node by the kind of their target, then by weight. This changes only the order in which a node updates what it powers. |
-| `coalesce` | Merges nodes that agree in kind, port role, state, incoming links and whether they are observed into one node that stands for the blocks of all of them. The weight of a link that carries only on or off into a node that reads only on or off is not compared. Inputs, nodes with a pending tick and nodes that are their own input are not merged. Two links into the same input of a target become one. Nodes are merged only if the merged node [keeps the order](backends/Direct.md#coalesce) in which they schedule ticks, which the tick order of `direct` needs. |
+| `sort-links` | Sorts the links of every node by the kind of their target, then by weight, then by target. Before `coalesce`, this changes only the order in which a node updates what it powers; it must not run after `coalesce`, since reordering a merged node's links can break the order it keeps. |
+| `coalesce` | Merges nodes that agree in kind, port role, state, incoming links and whether they are observed into one node that stands for the blocks of all of them. The weight of a link that carries only on or off into a node that reads only on or off is not compared. Inputs, nodes with a pending tick and nodes that are their own input are not merged. Two links into the same input of a target become one. Nodes are merged only if the merged node [keeps the order](backends/Direct.md#coalesce) in which they schedule ticks, which the tick order of `direct` needs. Later passes must not reorder a merged node's links. |
 
 `fold` uses the analysis in `mchprs_redpiler::analysis::ss_sets`, which computes for every node a set that contains every strength the node can reach.
 

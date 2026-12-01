@@ -44,12 +44,14 @@ When a component changes, everything it powers is updated.
 In vanilla, two things about these updates follow from the positions of the blocks:
 
 - Their order.
-- Whether a component that one change powers through two inputs is updated once or twice.
+- Whether a component that one change powers through both its rear and its side input sees both changes together or one before the other.
 
-A changed block updates its neighbours in a fixed order of directions, and redstone wire updates its neighbours in the iteration order of a Java `HashSet` of their positions.
+A build is *order-dependent* if its result depends on either.
+A graph has no positions, so no compiled plot promises an order-dependent build the result it has in vanilla.
 
-A build is *locational* if its result depends on either. In vanilla its result then depends on where it is built and which way it faces.
-A graph has no positions, so no compiled plot promises a locational build the result it has in vanilla.
+In vanilla, an order-dependent build is often locational or directional: its result changes when the build is moved or turned.
+Redstone wire sends its updates in the iteration order of a Java `HashSet` of positions, and every other block updates its neighbours in a fixed order of directions.
+Its result can also be the same in every placement, since parts of vanilla's order do not depend on it: a lever updates its own neighbours before those of the block it is attached to.
 
 ### Races
 
@@ -59,17 +61,19 @@ A *race* is one of the following:
 - Two ticks due in the same redstone tick with the same priority change inputs of one component.
 - One change reaches both the rear and the side input of one component. Most builds that compute contain this; a subtract comparator with equal inputs then does nothing or schedules a tick that changes nothing.
 
-Only a build with a race can be locational.
+Outside the [lamp](#lamps) case below, only a build with a race can be order-dependent.
 A build without a race behaves as in vanilla on every backend, except for some builds with [lamps](#lamps).
 [Backends](#backends) states what each backend does with a race.
 
 ### Lamps
 
-A lamp can be lit in a compiled plot while it is unlit in vanilla, or the other way round, for up to two redstone ticks.
-This happens only if both of the following hold:
+A graph updates a lamp only when an input changes.
+In vanilla, a lamp also receives updates when no input changes, from components within two blocks such as redstone wire running past it or a note block beside it.
+A lamp can therefore be lit in a compiled plot while unlit in vanilla, or the other way round, for up to two redstone ticks.
+This happens only if both hold:
 
-- In the redstone tick in which the lamp's off tick is due, and before that tick runs, a component within two blocks updates the lamp without powering it: redstone wire, a torch, a button, a pressure plate, a note block, or a repeater or comparator that faces a block beside the lamp. Vanilla then schedules a second off tick. A graph updates a lamp only through its inputs.
-- After that update the lamp's input turns on, and off again in one of the next two redstone ticks, before the second off tick runs.
+- In the redstone tick when the lamp's off tick is due, before that tick runs, such an update reaches the lamp while its input is off. Vanilla then schedules a second off tick.
+- After that update the input turns on, and off again in one of the next two redstone ticks, before the second off tick runs.
 
 If the lamp's input turns on in the same redstone tick as that update, the result in vanilla can depend on the build's position and facing.
 
@@ -97,5 +101,5 @@ For every backend but `vanilla`, these come on top of the differences of [Compil
 
 | Backend | Ticks due with one priority | What a change powers is updated | A build with a race |
 | --- | --- | --- | --- |
-| [`vanilla`](backends/Vanilla.md) | Run in the order they were scheduled. | At once, in vanilla's order of positions. | Behaves as in vanilla. |
-| [`direct`](backends/Direct.md) | Run in the order they were scheduled. | Before the next tick runs, in an unspecified order. | Behaves as in vanilla, unless it is locational. Then its result is unspecified. |
+| [`vanilla`](backends/Vanilla.md) | Run in the order they were scheduled. | At once, in vanilla's update order. | Behaves as in vanilla. |
+| [`direct`](backends/Direct.md) | Run in the order they were scheduled. | Before the next tick runs, in an unspecified order. | Behaves as in vanilla, unless it is [order-dependent](#ticks-and-updates). Then its result is unspecified. |
