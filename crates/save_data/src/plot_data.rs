@@ -16,7 +16,7 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fs::{self, File};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::{fmt, io};
 use thiserror::Error;
@@ -33,7 +33,7 @@ use v4_to_v5::PlotDataV4;
 /// 5: Keep comparator outputs above 15, and store no container strength: the items give it
 pub const VERSION: u32 = 5;
 
-const WRITE_BUFFER_SIZE: usize = 1 << 20;
+const BUFFER_SIZE: usize = 1 << 20;
 
 #[derive(Error, Debug)]
 pub enum PlotLoadError {
@@ -95,6 +95,10 @@ impl<'a> ChunkSectionData<'a> {
     }
 
     fn unknown_block_state(&self) -> Option<u32> {
+        let is_unknown = |id: &u32| Block::from_id(*id).is_none();
+        if u64::from(self.bits_per_block) < BLOCK_STATE_DIRECT_THRESHOLD {
+            return self.palette.iter().copied().find(is_unknown);
+        }
         let buffer = PalettedBitBuffer::load(
             16 * 16 * 16,
             self.bits_per_block,
@@ -102,10 +106,6 @@ impl<'a> ChunkSectionData<'a> {
             self.palette.to_vec(),
             BLOCK_STATE_DIRECT_THRESHOLD,
         );
-        let is_unknown = |id: &u32| Block::from_id(*id).is_none();
-        if buffer.uses_palette() {
-            return buffer.palette().iter().copied().find(is_unknown);
-        }
         (0..buffer.entries())
             .map(|idx| buffer.get_entry(idx))
             .find(is_unknown)
@@ -255,19 +255,18 @@ impl PlotData<'_> {
         let path = path.as_ref();
         let mut file = File::open(path)?;
         let version = read_version(&mut file)?;
-        let mut buf = Vec::new();
-        file.read_to_end(&mut buf)?;
+        let reader = BufReader::with_capacity(BUFFER_SIZE, file);
         let data = match version {
             0..=1 => return Err(PlotLoadError::ConversionUnavailable(version)),
-            2 => bincode::deserialize::<PlotDataV2>(&buf)?
+            2 => bincode::deserialize_from::<_, PlotDataV2>(reader)?
                 .upgrade()
                 .upgrade()
                 .upgrade(path),
-            3 => bincode::deserialize::<PlotDataV3>(&buf)?
+            3 => bincode::deserialize_from::<_, PlotDataV3>(reader)?
                 .upgrade()
                 .upgrade(path),
-            4 => bincode::deserialize::<PlotDataV4>(&buf)?.upgrade(path),
-            VERSION => bincode::deserialize(&buf)?,
+            4 => bincode::deserialize_from::<_, PlotDataV4>(reader)?.upgrade(path),
+            VERSION => bincode::deserialize_from(reader)?,
             _ => return Err(PlotLoadError::TooNew(version)),
         };
         match data.unknown_block_state() {
@@ -355,7 +354,7 @@ impl PlotData<'_> {
             fs::copy(path, original)?;
         }
         replace_file(path, |file| {
-            let mut file = BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
+            let mut file = BufWriter::with_capacity(BUFFER_SIZE, file);
             file.write_all(PLOT_MAGIC)?;
             file.write_u32::<LittleEndian>(VERSION)?;
             bincode::serialize_into(&mut file, self)?;
