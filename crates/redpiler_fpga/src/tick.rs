@@ -81,7 +81,9 @@ pub fn compose(
          expose -evert -sep _ t:$dff\n\
          select -assert-none t:$*ff* t:$*latch* t:$mem*\n\
          rename nodes transition\n\
-         write_json {NETLIST}\n\
+         select x:* a:init a:within_tick\n\
+         write_json -selected {NETLIST}\n\
+         select -clear\n\
          {copies}\
          delete transition\n\
          write_verilog -noattr {STEPS}\n",
