@@ -124,11 +124,27 @@ pub fn neighbor_changed_at(world: &mut impl RedstoneWorld, pos: BlockPos) {
     add_and_run(world, [Update::Neighbor(pos)]);
 }
 
+fn neighbor_changed_block(world: &mut impl RedstoneWorld, pos: BlockPos, block: Block) {
+    if world.redstone().updater.count > 0 {
+        neighbor_changed_at(world, pos);
+        return;
+    }
+    world.redstone().updater.count = 1;
+    behavior::neighbor_changed(world, pos, block);
+    let updater = &mut world.redstone().updater;
+    if updater.stack.is_empty() {
+        updater.count = 0;
+    } else {
+        updater.stack.reverse();
+        run_updates(world);
+    }
+}
+
 /// Also schedules the release that no update gives a pressed button or pressure plate.
 pub fn update_region(world: &mut impl RedstoneWorld, region: Region) {
     for pos in world.occupied_positions(region) {
-        neighbor_changed_at(world, pos);
         let block = world.block(pos);
+        neighbor_changed_block(world, pos, block);
         if block.button().is_some_and(|button| button.powered) {
             attached::schedule_release(world, pos, block);
         } else if block.pressure_plate().is_some_and(|plate| plate.powered) {
