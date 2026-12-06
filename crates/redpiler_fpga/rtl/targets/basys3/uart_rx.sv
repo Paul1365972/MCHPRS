@@ -1,5 +1,3 @@
-// It samples each bit in its middle and listens again from the middle of the stop bit,
-// so it follows a sender that is slightly faster.
 module uart_rx #(
     parameter int CLOCKS_PER_BIT = 25
 ) (
@@ -10,7 +8,7 @@ module uart_rx #(
 );
     localparam int CLOCK_BITS = $clog2(CLOCKS_PER_BIT);
 
-    logic [1:0] line_crossing = '1;
+    (* ASYNC_REG = "TRUE" *) logic [1:0] line_crossing = '1;
     logic level;
     logic receiving = 0;
     logic [CLOCK_BITS - 1:0] clocks_left = 0;

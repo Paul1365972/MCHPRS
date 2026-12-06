@@ -42,7 +42,6 @@ impl CircuitAnalysis {
         };
         let mut unproven: Vec<NodeId> = circuit.ids().filter(ticks_at_start).collect();
         let mut pulse_free = vec![false; circuit.len()];
-        // A repeater proven pulse-free changes only at the tick start, which can prove another.
         loop {
             let (proven, rest): (Vec<NodeId>, Vec<NodeId>) = unproven
                 .into_iter()
@@ -85,12 +84,24 @@ impl CircuitAnalysis {
     }
 }
 
-/// When a node fires, numbered as `pkg::FIRES_*`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Firing {
     OnExpiry = 0,
     InPriority = 1,
     OnTickStartMismatch = 2,
+}
+
+impl Firing {
+    pub fn package_definitions() -> String {
+        format!(
+            "    localparam int FIRES_ON_EXPIRY = {};\n    \
+             localparam int FIRES_IN_PRIORITY = {};\n    \
+             localparam int FIRES_ON_TICK_START_MISMATCH = {};\n",
+            Self::OnExpiry as u32,
+            Self::InPriority as u32,
+            Self::OnTickStartMismatch as u32,
+        )
+    }
 }
 
 pub(crate) fn strengths_of(set: SSSet) -> Vec<SignalStrength> {
@@ -99,21 +110,12 @@ pub(crate) fn strengths_of(set: SSSet) -> Vec<SignalStrength> {
         .collect()
 }
 
-// A prioritized repeater of delay 1 pulses if its tick finds it off with its rear input off: a
-// rear source fell after the tick was scheduled, in the same tick. A source changes at most once
-// per tick, so it was on before, and the repeater was locked until a side source changed earlier
-// in that tick. `no_rear_change_after_side` leaves no such tick.
 fn is_pulse_free(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) -> bool {
     !rear_is_input(circuit, id)
         && no_rear_change_after_side(circuit, id, tick_priorities)
         && starts_as_scheduled(circuit, id)
 }
 
-// For a torch or a comparator:
-// In priority: the sources change no earlier than the node's priority, so whenever its output
-// differs from what its inputs ask for, its tick is scheduled for this tick.
-// On a tick-start mismatch: the sources change only before the node's priority and at once, so
-// its tick is scheduled for this tick exactly when its output differed from its inputs at the tick start.
 fn firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) -> Firing {
     let node = circuit.node(id);
     let own = match node.kind {
@@ -153,16 +155,6 @@ fn firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) 
     }
 }
 
-// An unprioritized repeater of delay 1 fires exactly when it was unlocked and differed from its
-// rear input at the tick start, unless a scheduled tick loses its reason before the tick start
-// and still acts. A tick that finds the repeater locked, or on with its rear input on, does
-// nothing, which leaves three cases:
-// - `no_rear_change_after_side`: no unlock schedules a tick to turn on before the rear input
-//   falls, which would start a pulse.
-// - `rear_stays`: a rear source that can turn on after a tick to turn off was scheduled is still
-//   on when that tick fires.
-// - `lock_stays`: a side source that can lock the repeater after a tick was scheduled still
-//   locks it when that tick fires.
 fn repeater_firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) -> Firing {
     let [off, on] = [false, true].map(|powered| repeater::tick_priority(false, powered));
     let (first, last) = (off.min(on), off.max(on));
@@ -184,9 +176,6 @@ fn repeater_firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPri
     }
 }
 
-// An input as rear source can change and change back between two ticks, which leaves a tick without
-// its reason. An input as side source does no harm: the lock it leaves is the one the tick start
-// sees.
 fn rear_is_input(circuit: &Circuit, repeater: NodeId) -> bool {
     sources(circuit, repeater, LinkKind::Default).any(|source| circuit.node(source).is_input())
 }

@@ -1,3 +1,0 @@
-// Yosys writes transitions.v, so its style is not ours.
-`verilator_config
-lint_off -file "transitions.v"

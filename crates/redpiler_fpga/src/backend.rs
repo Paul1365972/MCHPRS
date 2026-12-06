@@ -1,10 +1,8 @@
-use crate::board::BASYS3;
-use crate::bring_up;
-use crate::engine::{ClockPace, FpgaEngine};
+use crate::build_files::Build;
+use crate::engine::FpgaEngine;
 use crate::layout::ReadbackScope;
-use crate::link::Controller;
 use crate::progress::Progress;
-use crate::verilator::{self, VerilatorExecutable};
+use crate::targets::{Target, DEFAULT_TARGET, TARGETS};
 use crate::verilog::Design;
 use mchprs_blocks::BlockPos;
 use mchprs_redpiler::backend::{GraphBackend, GraphContext};
@@ -18,18 +16,24 @@ use mchprs_simulation::backend::{Backend, CompileContext, CompileError, Source};
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::Simulation;
 use mchprs_syntax::flag::{Flag, FlagValues};
-use std::path::Path;
+use std::sync::LazyLock;
 
-const SIMULATE: Flag = Flag::switch(
-    "simulate",
-    None,
-    "Run the circuit in Verilator instead of on the board",
-);
-const PORT: Flag = Flag::valued(
-    "port",
-    "path",
-    "The serial port of the board, if more than one is attached",
-);
+const SHARED_FLAGS: &[Flag] = &[
+    OPTIMIZE,
+    IO_ONLY,
+    WireOutputs::DOTS,
+    WireOutputs::ILLEGAL_STATES,
+    WireOutputs::CROSSES,
+];
+
+static ALL_FLAGS: LazyLock<Vec<Flag>> = LazyLock::new(|| {
+    let mut flags = SHARED_FLAGS.to_vec();
+    for target in TARGETS {
+        flags.push(target.switch());
+        flags.extend_from_slice(target.flags());
+    }
+    flags
+});
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FpgaBackend;
@@ -40,15 +44,7 @@ impl Backend for FpgaBackend {
     }
 
     fn flags(&self) -> &[Flag] {
-        &[
-            OPTIMIZE,
-            IO_ONLY,
-            WireOutputs::DOTS,
-            WireOutputs::ILLEGAL_STATES,
-            WireOutputs::CROSSES,
-            PORT,
-            SIMULATE,
-        ]
+        &ALL_FLAGS
     }
 
     fn compile(
@@ -76,57 +72,52 @@ impl GraphBackend for FpgaBackend {
         flags: &FlagValues,
         context: &mut GraphContext<'_>,
     ) -> Result<Box<dyn Simulation<NodeId>>, CompileError> {
-        Ok(Box::new(build_engine(circuit, flags, context)?))
+        let target = select_target(flags)?;
+        let scope = match flags.is_on(&IO_ONLY) {
+            true => ReadbackScope::Observed,
+            false => ReadbackScope::All,
+        };
+        let mut stages = vec!["Lowering"];
+        stages.extend_from_slice(target.stages());
+        stages.push("Checking circuit");
+        let mut progress = Progress::new(context, &stages);
+
+        progress.start("Lowering")?;
+        let design = Design::new(circuit, scope)?;
+        let mut build = Build::create(&design.source, design.build_id)?;
+        let session = match target.bring_up(&mut build, flags, &mut progress) {
+            Ok(session) => session,
+            Err(error) => return Err(build.keep_if_a_tool_failed(error)),
+        };
+        let keep_alive = session.keep_build_dir.then(|| build.into_directory());
+
+        progress.start("Checking circuit")?;
+        let engine = FpgaEngine::connect(session, keep_alive, circuit, &design)
+            .map_err(CompileError::Failed)?;
+        progress.finish();
+        Ok(Box::new(engine))
     }
 }
 
-fn build_engine(
-    circuit: &Circuit,
-    flags: &FlagValues,
-    context: &mut GraphContext<'_>,
-) -> Result<FpgaEngine, CompileError> {
-    let build_id = rand::random();
-    let scope = match flags.is_on(&IO_ONLY) {
-        true => ReadbackScope::Observed,
-        false => ReadbackScope::All,
-    };
-    match (flags.is_on(&SIMULATE), flags.text(&PORT)) {
-        (true, None) => simulate(circuit, scope, build_id, context),
-        (true, Some(_)) => Err(CompileError::Unsupported(format!(
-            "a simulation has no --{}",
-            PORT.name()
-        ))),
-        (false, port) => {
-            let port = port.map(Path::new);
-            let board = &BASYS3;
-            bring_up::run_on_board(circuit, board, port, scope, build_id, context)
+fn select_target(flags: &FlagValues) -> Result<&'static dyn Target, CompileError> {
+    let selected = TARGETS
+        .iter()
+        .copied()
+        .find(|target| flags.is_on(&target.switch()))
+        .unwrap_or(DEFAULT_TARGET);
+    for &target in TARGETS {
+        if target.switch() == selected.switch() {
+            continue;
+        }
+        for flag in target.flags() {
+            if flags.contains(flag) {
+                return Err(CompileError::Unsupported(format!(
+                    "--{} is only used with --{}",
+                    flag.name(),
+                    target.switch().name()
+                )));
+            }
         }
     }
-}
-
-fn simulate(
-    circuit: &Circuit,
-    scope: ReadbackScope,
-    build_id: u32,
-    context: &mut GraphContext<'_>,
-) -> Result<FpgaEngine, CompileError> {
-    let mut progress = Progress::new(context, 4);
-    progress.start("Writing circuit")?;
-    let design = Design::new(circuit, scope, build_id)?;
-    let executable = VerilatorExecutable::build(&design.source, &mut progress)?;
-    let link = executable.start();
-    let link = link.map_err(|error| CompileError::Failed(error.into()))?;
-    progress.start("Checking circuit")?;
-    let controller = Controller::new(Box::new(link));
-    let clock_hertz = verilator::CIRCUIT_CLOCK_HERTZ;
-    let engine = FpgaEngine::connect(
-        controller,
-        circuit,
-        &design,
-        clock_hertz,
-        ClockPace::Simulated,
-    );
-    let engine = engine.map_err(CompileError::Failed)?;
-    progress.finish();
-    Ok(engine)
+    Ok(selected)
 }

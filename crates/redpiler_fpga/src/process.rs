@@ -51,7 +51,7 @@ impl From<ToolError> for CompileError {
 pub fn run(
     command: &mut Command,
     log: &Path,
-    timeout: Duration,
+    timeout: Option<Duration>,
     progress: &Progress,
 ) -> Result<(), ToolError> {
     let program = command.get_program().to_string_lossy().into_owned();
@@ -82,24 +82,28 @@ pub fn run(
                 });
             }
             None if progress.is_cancelled() => Cancelled.into(),
-            None if started.elapsed() > timeout => ToolError::TimedOut {
-                program,
-                timeout,
-                log: log.to_owned(),
-            },
+            None if let Some(limit) = timeout
+                && started.elapsed() > limit =>
+            {
+                ToolError::TimedOut {
+                    program,
+                    timeout: limit,
+                    log: log.to_owned(),
+                }
+            }
             None => {
                 thread::sleep(POLL_INTERVAL);
                 continue;
             }
         };
         kill(&mut tool);
-        // A killed tool that is stuck in the kernel exits late or never.
+        // A killed tool stuck in a kernel wait can exit late or never.
         thread::spawn(move || tool.wait());
         return Err(stopped);
     }
 }
 
-// Linux ties the parent-death signal to the spawning thread. Descendants do not inherit it.
+// Linux ties PDEATHSIG to the spawning thread; descendants do not inherit it.
 #[cfg(target_os = "linux")]
 fn isolate_process_group(command: &mut Command) {
     use nix::sys::prctl::set_pdeathsig;
@@ -107,7 +111,7 @@ fn isolate_process_group(command: &mut Command) {
     use std::os::unix::process::CommandExt;
 
     command.process_group(0);
-    // SAFETY: between `fork` and `exec` the closure makes one system call and allocates nothing.
+    // SAFETY: set_pdeathsig makes one syscall and does not allocate.
     unsafe { command.pre_exec(|| Ok(set_pdeathsig(Signal::SIGKILL)?)) };
 }
 

@@ -1,9 +1,10 @@
 use crate::layout::StateLayout;
-use crate::link::Controller;
-use crate::protocol::{Contents, Hello, Mode, Readout};
+use crate::link::Link;
+use crate::protocol::{Contents, Mode, Readout, Request, HEADER_WORDS};
 use crate::running;
+use crate::targets::{ClockPace, Session};
 use crate::verilog::Design;
-use anyhow::{anyhow, bail, ensure};
+use anyhow::{anyhow, bail, ensure, Context};
 use mchprs_redpiler::circuit::{Circuit, InputKinds, NodeId};
 use mchprs_redpiler::graph::NodeState;
 use mchprs_redpiler::nodes::{Changes, Snapshot};
@@ -17,18 +18,13 @@ use std::collections::BTreeSet;
 use std::mem;
 use std::thread;
 use std::time::Duration;
-
-const LOCK_POLLS: usize = 100;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClockPace {
-    RealTime,
-    Simulated,
-}
+use tempfile::TempDir;
 
 #[derive(Debug)]
 pub struct FpgaEngine {
-    controller: Controller,
+    link: Box<dyn Link>,
+    _keep_alive: Option<TempDir>,
+    build_id: u32,
     layout: StateLayout,
     input_kinds: InputKinds,
     observed: Vec<bool>,
@@ -38,27 +34,21 @@ pub struct FpgaEngine {
     clock_hertz: f64,
     clock_pace: ClockPace,
     ticks: u64,
+    broken: bool,
 }
 
 impl FpgaEngine {
     pub fn connect(
-        mut controller: Controller,
+        session: Session,
+        keep_alive: Option<TempDir>,
         circuit: &Circuit,
         design: &Design,
-        clock_hertz: f64,
-        clock_pace: ClockPace,
     ) -> Result<FpgaEngine, SimulationError> {
-        controller.release_clock()?;
-        let hello = wait_for_lock(&mut controller)?;
-        ensure!(
-            hello.build_id == design.build_id,
-            "the board holds the build {:08x}, not {:08x}",
-            hello.build_id,
-            design.build_id
-        );
         let initial = circuit.initial();
         let mut engine = FpgaEngine {
-            controller,
+            link: session.link,
+            _keep_alive: keep_alive,
+            build_id: design.build_id,
             layout: design.layout.clone(),
             input_kinds: circuit.input_kinds(),
             observed: circuit
@@ -68,11 +58,17 @@ impl FpgaEngine {
             unobserved_notes: BTreeSet::new(),
             reported_states: initial.states.iter().map(|state| state.shown()).collect(),
             unreported: Changes::default(),
-            clock_hertz,
-            clock_pace,
+            clock_hertz: session.clock_hertz,
+            clock_pace: session.clock_pace,
             ticks: 0,
+            broken: false,
         };
-        let readout = engine.controller.read(Contents::Shown)?;
+        let readout = engine.exchange(Request::Read(Contents::Shown))?;
+        ensure!(
+            readout.ticks == 0,
+            "the board is already at tick {} instead of 0; reprogram it before connecting",
+            readout.ticks
+        );
         let shown = engine.layout.decode_shown(&readout.state)?;
         let shows_initial_states = shown
             .states
@@ -106,16 +102,41 @@ impl FpgaEngine {
     }
 
     pub fn set_mode(&mut self, mode: Mode) -> Result<(), SimulationError> {
-        self.ticks = self.controller.set_mode(mode)?.ticks;
+        let readout = self.exchange(Request::Run(mode))?;
+        self.ticks = readout.ticks;
         Ok(())
+    }
+
+    fn exchange(&mut self, request: Request) -> anyhow::Result<Readout> {
+        ensure!(!self.broken, "the board link failed an earlier exchange");
+        let state_words = self.layout.words(request.contents());
+        let mut reply = vec![0u32; HEADER_WORDS + state_words];
+        let result = self
+            .link
+            .exchange(request.encode(), &mut reply)
+            .with_context(|| format!("the board did not answer {request:?}"))
+            .and_then(|()| Readout::decode(&reply))
+            .and_then(|readout| {
+                ensure!(
+                    readout.build_id == self.build_id,
+                    "the board holds build {:08x}, not {:08x}",
+                    readout.build_id,
+                    self.build_id
+                );
+                Ok(readout)
+            });
+        if result.is_err() {
+            self.broken = true;
+        }
+        result
     }
 
     fn record_shown(&mut self, readout: &Readout) -> Result<(), SimulationError> {
         self.ticks = readout.ticks;
-        let bytes = self.layout.bits(Contents::Shown).div_ceil(8);
+        let words = self.layout.words(Contents::Shown);
         let state = readout
             .state
-            .get(..bytes)
+            .get(..words)
             .ok_or_else(|| anyhow!("the shown state is missing"))?;
         let shown = self.layout.decode_shown(state)?;
         for (node, state) in shown.states {
@@ -145,7 +166,7 @@ impl FpgaEngine {
         if !self.layout.is_complete() {
             return Ok(Readback::Incomplete);
         }
-        let readout = self.controller.read(Contents::All)?;
+        let readout = self.exchange(Request::Read(Contents::All))?;
         let snapshot = self.layout.decode_snapshot(&readout.state)?;
         self.record_shown(&readout)?;
         Ok(Readback::Complete(snapshot))
@@ -157,16 +178,6 @@ impl FpgaEngine {
         };
         Ok(!snapshot.pending_ticks.is_empty())
     }
-}
-
-fn wait_for_lock(controller: &mut Controller) -> anyhow::Result<Hello> {
-    for _ in 0..LOCK_POLLS {
-        let hello = controller.hello()?;
-        if hello.pll_locked {
-            return Ok(hello);
-        }
-    }
-    bail!("the circuit clock did not lock")
 }
 
 impl Simulation<NodeId> for FpgaEngine {
@@ -187,7 +198,7 @@ impl Simulation<NodeId> for FpgaEngine {
         let start = self.ticks;
         thread::sleep(self.run_time(ticks));
         while self.ticks.wrapping_sub(start) < ticks {
-            let readout = self.controller.read(Contents::Shown)?;
+            let readout = self.exchange(Request::Read(Contents::Shown))?;
             self.record_shown(&readout)?;
         }
         Ok(Ran { ticks, stop: None })
@@ -215,7 +226,10 @@ impl Simulation<NodeId> for FpgaEngine {
 
     fn apply_input(&mut self, node: NodeId, input: Input) -> Result<(), ApplyInputError> {
         self.input_kinds.accept(node, input)?;
-        let readout = self.controller.apply_input(node.index() as u32, input)?;
+        let readout = self.exchange(Request::ApplyInput {
+            node: node.index() as u32,
+            input,
+        })?;
         Ok(self.record_shown(&readout)?)
     }
 
@@ -237,7 +251,7 @@ impl Simulation<NodeId> for FpgaEngine {
             let notes = mem::take(&mut self.unobserved_notes);
             self.unreported.played_note_blocks.extend(notes);
         } else {
-            let readout = self.controller.read(Contents::Shown)?;
+            let readout = self.exchange(Request::Read(Contents::Shown))?;
             self.record_shown(&readout)?;
         }
         changes.extend([self.take_changes()]);

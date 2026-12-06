@@ -1,11 +1,15 @@
-//! The dividers of a 7-series PLL (PLLE2), written through its reconfiguration port by XAPP888.
-//! The multiplier stays as the bitstream has it, so nothing else of the PLL depends on a setting.
-
 use std::ops::RangeInclusive;
 
-// The ranges of a PLLE2's `DIVCLK_DIVIDE` and `CLKOUT0_DIVIDE` (UG953).
+// PLLE2 DIVCLK_DIVIDE and CLKOUT0_DIVIDE ranges (UG953).
 const INPUT_DIVIDERS: RangeInclusive<u32> = 1..=56;
 const OUTPUT_DIVIDERS: RangeInclusive<u32> = 1..=128;
+
+const TIMES_BITS: u32 = 12;
+const FLAGS_BITS: u32 = 2;
+const OUTPUT_FLAGS_SHIFT: u32 = TIMES_BITS;
+const INPUT_TIMES_SHIFT: u32 = OUTPUT_FLAGS_SHIFT + FLAGS_BITS;
+const INPUT_FLAGS_SHIFT: u32 = INPUT_TIMES_SHIFT + TIMES_BITS;
+const PAYLOAD_BITS: u32 = INPUT_FLAGS_SHIFT + FLAGS_BITS;
 
 #[derive(Debug, Clone)]
 pub struct Pll {
@@ -21,15 +25,7 @@ pub struct PllSetting {
     pub output_divider: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PllRegister {
-    pub address: u8,
-    pub kept_mask: u16,
-    pub value: u16,
-}
-
 impl Pll {
-    /// Of equal outputs it has the fastest VCO, which jitters least.
     pub fn fastest_setting(&self, input_hertz: u32, maximum_hertz: f64) -> Option<PllSetting> {
         let settings = INPUT_DIVIDERS.flat_map(|input_divider| {
             OUTPUT_DIVIDERS.map(move |output_divider| PllSetting {
@@ -48,7 +44,6 @@ impl Pll {
             })
     }
 
-    /// Equal for settings of the same ratio: every product is exact and the division rounds once.
     pub fn output_hertz(&self, setting: PllSetting, input_hertz: u32) -> f64 {
         f64::from(input_hertz) * f64::from(self.multiplier)
             / f64::from(setting.input_divider * setting.output_divider)
@@ -71,27 +66,32 @@ impl Pll {
 }
 
 impl PllSetting {
-    pub fn registers(self) -> [PllRegister; 3] {
+    pub fn shell_argument(self) -> u64 {
         let (output_times, output_flags) = counter(self.output_divider);
         let (input_times, input_flags) = counter(self.input_divider);
-        // XAPP888 v1.8, Table 15: the two registers of CLKOUT0 and the register of DIVCLK. Each
-        // mask keeps the bits that the note reserves on a PLL (Tables 1, 2 and 8).
-        [
-            (0x08, 0x1000, output_times),
-            (0x09, 0xfc00, output_flags << 6),
-            (0x16, 0xc000, input_flags << 12 | input_times),
-        ]
-        .map(|(address, kept_mask, value)| PllRegister {
-            address,
-            kept_mask,
-            value,
-        })
+        u64::from(output_times)
+            | u64::from(output_flags) << OUTPUT_FLAGS_SHIFT
+            | u64::from(input_times) << INPUT_TIMES_SHIFT
+            | u64::from(input_flags) << INPUT_FLAGS_SHIFT
     }
 }
 
-/// A divider counts the clocks its output is high and low for, 64 as 0. The flags are EDGE, which
-/// ends the high time half a clock late for an odd divider, and NO COUNT for the divider 1, which
-/// no count expresses (XAPP888, Tables 1, 2 and 8).
+pub fn package_definitions() -> String {
+    format!(
+        "    localparam int PLL_PAYLOAD_BITS = {PAYLOAD_BITS};\n\
+         \n    \
+         typedef struct packed {{\n        \
+             logic [{flags_end}:0] input_flags;\n        \
+             logic [{times_end}:0] input_times;\n        \
+             logic [{flags_end}:0] output_flags;\n        \
+             logic [{times_end}:0] output_times;\n    \
+         }} pll_payload_t;\n",
+        flags_end = FLAGS_BITS - 1,
+        times_end = TIMES_BITS - 1,
+    )
+}
+
+// XAPP888 v1.8 Tables 1, 2, 8: high/low counts (64 encoded as 0) plus EDGE and NO COUNT flags.
 fn counter(divider: u32) -> (u16, u16) {
     let high = (divider / 2).max(1);
     let low = divider - divider / 2;

@@ -1,41 +1,38 @@
-//! The wire constants are shared with `rtl/pkg.sv`.
-//! Replies carry a status byte followed by a little-endian payload.
-//! `HELLO` returns the build ID and PLL lock flag.
-//! `PLL_READ` returns a 16-bit register.
-//! `RUN`, `APPLY_INPUT` and `READ` return the tick count.
-//! `APPLY_INPUT` and `READ` append the requested state padded to whole bytes.
-
-use anyhow::ensure;
+use anyhow::{ensure, Context};
 use mchprs_redstone::input::Input;
-use strum::FromRepr;
 
-// The framing bytes of SLIP (RFC 1055).
-pub const FRAME_END: u8 = 0xc0;
-const ESCAPE: u8 = 0xdb;
-const ESCAPED_END: u8 = 0xdc;
-const ESCAPED_ESCAPE: u8 = 0xdd;
-const STATUS_OK: u8 = 0;
-const ARGUMENT_BYTES: usize = 6;
-const REQUEST_BYTES: usize = 1 + ARGUMENT_BYTES;
-const COUNT_BITS: u32 = 40;
+// Wider counters lengthen the carry chain on BatPU-1; 40 bits is ~1.1e12 ticks per run.
+pub const COUNT_BITS: u32 = 40;
 pub const MAX_COUNT: u64 = (1 << COUNT_BITS) - 1;
-pub const INPUT_NODE_BITS: u32 = 24;
-const PLL_DATA_BITS: u32 = 16;
-const PLL_ADDRESS_BITS: u32 = 7;
-const INPUT_VALUE_BITS: u32 = 4;
+pub const HEADER_WORDS: usize = 3;
+
+const OPCODE_SHIFT: u32 = 0;
+const CONTENTS_SHIFT: u32 = 2;
+const MODE_SHIFT: u32 = 4;
+const INPUT_KIND_SHIFT: u32 = 6;
+const INPUT_VALUE_SHIFT: u32 = 8;
+const ARGUMENT_SHIFT: u32 = 12;
+const ARGUMENT_BITS: u32 = 64 - ARGUMENT_SHIFT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum Opcode {
-    Hello = 0,
+    Read = 0,
     Run = 1,
     ApplyInput = 2,
-    Read = 3,
-    PllWrite = 4,
-    PllRead = 5,
-    ReleaseClock = 6,
+    Shell = 3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Contents {
+    None = 0,
+    Shown = 1,
+    All = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum ModeKind {
     Paused = 0,
     Unlimited = 1,
@@ -44,41 +41,12 @@ enum ModeKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum InputKind {
     Set = 0,
     Toggle = 1,
     Press = 2,
     Touch = 3,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Contents {
-    Shown = 0,
-    All = 1,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, FromRepr)]
-#[repr(u8)]
-pub enum Fault {
-    #[error("the request has the wrong length")]
-    BadLength = 1,
-    #[error("the request has a broken escape sequence")]
-    BadEscape = 2,
-    #[error("the opcode is unknown")]
-    UnknownOpcode = 3,
-    #[error("the circuit clock is stopped")]
-    ClockStopped = 4,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Request {
-    Hello,
-    Run(Mode),
-    ApplyInput { node: u32, input: Input },
-    Read(Contents),
-    PllWrite { address: u8, data: u16 },
-    PllRead { address: u8 },
-    ReleaseClock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,78 +57,18 @@ pub enum Mode {
     Periodic { clocks_per_tick: u64 },
 }
 
-/// A reply that includes state clears the note-block events it reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    Read(Contents),
+    Run(Mode),
+    ApplyInput { node: u32, input: Input },
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Readout {
-    pub ticks: u64,
-    pub state: Vec<u8>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Hello {
     pub build_id: u32,
-    pub pll_locked: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum AnswerError {
-    #[error("the answer has a broken escape sequence")]
-    Escape,
-    #[error("the answer ends after {0} bytes")]
-    Truncated(usize),
-    #[error("the board refused the request: {0}")]
-    Fault(#[from] Fault),
-    #[error("the answer has the unknown status {0}")]
-    UnknownStatus(u8),
-}
-
-impl Request {
-    /// Packs the fields of `pkg::run_t`, `pkg::apply_input_t` and `pkg::pll_access_t`
-    /// from most to least significant.
-    pub fn encode(self) -> [u8; REQUEST_BYTES] {
-        let fitting = |value: u64, bits: u32| {
-            assert!(value < 1 << bits, "{self:?} does not fit a request");
-            value
-        };
-        let (opcode, argument) = match self {
-            Request::Hello => (Opcode::Hello, 0),
-            Request::Run(mode) => {
-                let (kind, count) = match mode {
-                    Mode::Paused => (ModeKind::Paused, 0),
-                    Mode::Unlimited => (ModeKind::Unlimited, 0),
-                    Mode::Counted { ticks } => (ModeKind::Counted, ticks),
-                    Mode::Periodic { clocks_per_tick } => (ModeKind::Periodic, clocks_per_tick),
-                };
-                let count = fitting(count, COUNT_BITS);
-                (Opcode::Run, (kind as u64) << COUNT_BITS | count)
-            }
-            Request::ApplyInput { node, input } => {
-                let (kind, value) = match input {
-                    Input::Set(strength) => (InputKind::Set, strength.get().into()),
-                    Input::Toggle => (InputKind::Toggle, 0),
-                    Input::Press => (InputKind::Press, 0),
-                    Input::Touch(touched) => (InputKind::Touch, touched.into()),
-                };
-                let node = fitting(node.into(), INPUT_NODE_BITS);
-                let input = (kind as u64) << INPUT_VALUE_BITS | value;
-                (Opcode::ApplyInput, input << INPUT_NODE_BITS | node)
-            }
-            Request::Read(contents) => (Opcode::Read, contents as u64),
-            Request::PllWrite { address, data } => {
-                let address = fitting(address.into(), PLL_ADDRESS_BITS);
-                (Opcode::PllWrite, address << PLL_DATA_BITS | u64::from(data))
-            }
-            Request::PllRead { address } => {
-                let address = fitting(address.into(), PLL_ADDRESS_BITS);
-                (Opcode::PllRead, address << PLL_DATA_BITS)
-            }
-            Request::ReleaseClock => (Opcode::ReleaseClock, 0),
-        };
-        let mut request = [0; REQUEST_BYTES];
-        request[0] = opcode as u8;
-        request[1..].copy_from_slice(&argument.to_le_bytes()[..ARGUMENT_BYTES]);
-        request
-    }
+    pub ticks: u64,
+    pub state: Vec<u32>,
 }
 
 impl Mode {
@@ -173,66 +81,161 @@ impl Mode {
     }
 }
 
+pub fn encode_shell(argument: u64) -> u64 {
+    pack(
+        Opcode::Shell,
+        Contents::None,
+        ModeKind::Paused,
+        InputKind::Set,
+        0,
+        argument,
+    )
+}
+
+impl Request {
+    pub fn contents(self) -> Contents {
+        match self {
+            Request::Read(contents) => contents,
+            Request::Run(_) => Contents::None,
+            Request::ApplyInput { .. } => Contents::Shown,
+        }
+    }
+
+    pub fn encode(self) -> u64 {
+        let contents = self.contents();
+        match self {
+            Request::Read(_) => pack(
+                Opcode::Read,
+                contents,
+                ModeKind::Paused,
+                InputKind::Set,
+                0,
+                0,
+            ),
+            Request::Run(mode) => {
+                let (kind, count) = match mode {
+                    Mode::Paused => (ModeKind::Paused, 0),
+                    Mode::Unlimited => (ModeKind::Unlimited, 0),
+                    Mode::Counted { ticks } => (ModeKind::Counted, ticks),
+                    Mode::Periodic { clocks_per_tick } => (ModeKind::Periodic, clocks_per_tick),
+                };
+                assert!(count <= MAX_COUNT, "{self:?} exceeds COUNT_BITS");
+                pack(Opcode::Run, contents, kind, InputKind::Set, 0, count)
+            }
+            Request::ApplyInput { node, input } => {
+                let (kind, value) = match input {
+                    Input::Set(strength) => (InputKind::Set, strength.get()),
+                    Input::Toggle => (InputKind::Toggle, 0),
+                    Input::Press => (InputKind::Press, 0),
+                    Input::Touch(touched) => (InputKind::Touch, u8::from(touched)),
+                };
+                pack(
+                    Opcode::ApplyInput,
+                    contents,
+                    ModeKind::Paused,
+                    kind,
+                    value,
+                    u64::from(node),
+                )
+            }
+        }
+    }
+}
+
+fn pack(
+    opcode: Opcode,
+    contents: Contents,
+    mode: ModeKind,
+    input_kind: InputKind,
+    input_value: u8,
+    argument: u64,
+) -> u64 {
+    assert!(
+        argument < 1 << ARGUMENT_BITS,
+        "argument exceeds {ARGUMENT_BITS} bits"
+    );
+    u64::from(opcode as u8) << OPCODE_SHIFT
+        | u64::from(contents as u8) << CONTENTS_SHIFT
+        | u64::from(mode as u8) << MODE_SHIFT
+        | u64::from(input_kind as u8) << INPUT_KIND_SHIFT
+        | u64::from(input_value & 0x0f) << INPUT_VALUE_SHIFT
+        | argument << ARGUMENT_SHIFT
+}
+
 impl Readout {
-    pub fn decode(payload: &[u8]) -> Option<Readout> {
-        let (ticks, state) = payload.split_first_chunk()?;
-        Some(Readout {
-            ticks: u64::from_le_bytes(*ticks),
+    pub fn decode(words: &[u32]) -> anyhow::Result<Readout> {
+        let (&[build_id, ticks_lo, ticks_hi], state) = words
+            .split_first_chunk::<HEADER_WORDS>()
+            .context("reply is shorter than the header")?;
+        let ticks = u64::from(ticks_lo) | (u64::from(ticks_hi) << 32);
+        Ok(Readout {
+            build_id,
+            ticks,
             state: state.to_vec(),
         })
     }
 }
 
-impl Hello {
-    const PAYLOAD_BYTES: usize = size_of::<u32>() + size_of::<u8>();
-
-    pub fn decode(payload: [u8; Self::PAYLOAD_BYTES]) -> Hello {
-        let [build_id @ .., flags] = payload;
-        Hello {
-            build_id: u32::from_le_bytes(build_id),
-            pll_locked: flags & 1 != 0,
-        }
-    }
-}
-
-pub fn frame(content: &[u8]) -> Vec<u8> {
-    let mut frame = vec![FRAME_END];
-    for &byte in content {
-        match byte {
-            FRAME_END => frame.extend([ESCAPE, ESCAPED_END]),
-            ESCAPE => frame.extend([ESCAPE, ESCAPED_ESCAPE]),
-            byte => frame.push(byte),
-        }
-    }
-    frame.push(FRAME_END);
-    frame
-}
-
-fn unframe(stuffed: &[u8]) -> Result<Vec<u8>, AnswerError> {
-    let mut content = Vec::with_capacity(stuffed.len());
-    let mut bytes = stuffed.iter();
-    while let Some(&byte) = bytes.next() {
-        content.push(match byte {
-            ESCAPE => match bytes.next() {
-                Some(&ESCAPED_END) => FRAME_END,
-                Some(&ESCAPED_ESCAPE) => ESCAPE,
-                _ => return Err(AnswerError::Escape),
-            },
-            byte => byte,
-        });
-    }
-    if content.is_empty() {
-        return Err(AnswerError::Truncated(0));
-    }
-    Ok(content)
-}
-
-pub fn payload(stuffed: &[u8]) -> Result<Vec<u8>, AnswerError> {
-    let content = unframe(stuffed)?;
-    let (&status, payload) = content.split_first().expect("unframe leaves the status");
-    if status == STATUS_OK {
-        return Ok(payload.to_vec());
-    }
-    let fault = Fault::from_repr(status);
-    Err(fault.map_or(AnswerError::UnknownStatus(status), AnswerError::Fault))
+pub fn package_definitions() -> String {
+    format!(
+        "    localparam int COUNT_BITS = {COUNT_BITS};\n    \
+         localparam int ARGUMENT_BITS = {ARGUMENT_BITS};\n    \
+         localparam int HEADER_WORDS = {HEADER_WORDS};\n\
+         \n    \
+         typedef enum logic [1:0] {{\n        \
+             OP_READ = 2'd{op_read},\n        \
+             OP_RUN = 2'd{op_run},\n        \
+             OP_APPLY_INPUT = 2'd{op_apply_input},\n        \
+             OP_SHELL = 2'd{op_shell}\n    \
+         }} opcode_t;\n\
+         \n    \
+         typedef enum logic [1:0] {{\n        \
+             CONTENTS_NONE = 2'd{c_none},\n        \
+             CONTENTS_SHOWN = 2'd{c_shown},\n        \
+             CONTENTS_ALL = 2'd{c_all}\n    \
+         }} contents_t;\n\
+         \n    \
+         typedef enum logic [1:0] {{\n        \
+             MODE_PAUSED = 2'd{m_paused},\n        \
+             MODE_UNLIMITED = 2'd{m_unlimited},\n        \
+             MODE_COUNTED = 2'd{m_counted},\n        \
+             MODE_PERIODIC = 2'd{m_periodic}\n    \
+         }} mode_t;\n\
+         \n    \
+         typedef enum logic [1:0] {{\n        \
+             INPUT_SET = 2'd{i_set},\n        \
+             INPUT_TOGGLE = 2'd{i_toggle},\n        \
+             INPUT_PRESS = 2'd{i_press},\n        \
+             INPUT_TOUCH = 2'd{i_touch}\n    \
+         }} input_kind_t;\n\
+         \n    \
+         typedef struct packed {{\n        \
+             input_kind_t kind;\n        \
+             logic [3:0] value;\n    \
+         }} input_t;\n\
+         \n    \
+         typedef struct packed {{\n        \
+             logic [ARGUMENT_BITS-1:0] argument;\n        \
+             logic [3:0] input_value;\n        \
+             input_kind_t input_kind;\n        \
+             mode_t mode;\n        \
+             contents_t contents;\n        \
+             opcode_t opcode;\n    \
+         }} request_t;\n",
+        op_read = Opcode::Read as u8,
+        op_run = Opcode::Run as u8,
+        op_apply_input = Opcode::ApplyInput as u8,
+        op_shell = Opcode::Shell as u8,
+        c_none = Contents::None as u8,
+        c_shown = Contents::Shown as u8,
+        c_all = Contents::All as u8,
+        m_paused = ModeKind::Paused as u8,
+        m_unlimited = ModeKind::Unlimited as u8,
+        m_counted = ModeKind::Counted as u8,
+        m_periodic = ModeKind::Periodic as u8,
+        i_set = InputKind::Set as u8,
+        i_toggle = InputKind::Toggle as u8,
+        i_press = InputKind::Press as u8,
+        i_touch = InputKind::Touch as u8,
+    )
 }

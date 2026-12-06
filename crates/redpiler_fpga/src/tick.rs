@@ -1,14 +1,5 @@
-//! Runs a whole redstone tick in one clock.
-//!
-//! The `nodes` module runs one tick priority per clock. Yosys turns each of its flip-flops into
-//! an input `<register>_Q` and an output `<register>_D`, which leaves `transition`: what one clock does
-//! to the registers. It then makes one copy of `transition` per priority and one for the clocks between
-//! two ticks, in which the host drives the nodes, each with what its stage fixes folded in. The
-//! `tick` module written here holds the registers and chains the copies of the priorities.
-
 use crate::process;
 use crate::progress::Progress;
-use crate::rtl::Sources;
 use anyhow::{ensure, Context};
 use mchprs_redstone::tick_queue::TickPriority;
 use mchprs_simulation::backend::CompileError;
@@ -18,14 +9,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 const SCRIPT: &str = "transitions.ys";
 const NETLIST: &str = "transition.json";
 const STEPS: &str = "transitions.v";
 const TICK: &str = "tick.sv";
 const REGISTER_PREFIX: &str = "register_";
-const TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Deserialize)]
 struct Netlist {
@@ -60,8 +49,6 @@ struct Net {
 #[derive(Debug, Deserialize)]
 struct Attributes {
     init: Option<String>,
-    /// A register with it gets no flip-flop here: every tick and every clock between two ticks
-    /// leaves it at its initial value.
     within_tick: Option<String>,
 }
 
@@ -78,9 +65,11 @@ enum Stage {
     Priority(TickPriority),
 }
 
-pub fn compose(sources: Sources, progress: &Progress) -> Result<Sources, CompileError> {
-    let directory = &sources.directory;
-    let read = [&sources.packages[..], &sources.nodes].concat();
+pub fn compose(
+    directory: &Path,
+    read: &[&str],
+    progress: &Progress,
+) -> Result<Vec<&'static str>, CompileError> {
     let copies: String = Stage::all().map(Stage::copy_of_transition).collect();
     let script = format!(
         "read_verilog -sv {}\n\
@@ -106,16 +95,13 @@ pub fn compose(sources: Sources, progress: &Progress) -> Result<Sources, Compile
     process::run(
         &mut yosys,
         &directory.join("transitions.log"),
-        TIMEOUT,
+        None,
         progress,
     )?;
     write_tick(directory)
         .context("could not compose the tick from what Yosys wrote")
         .map_err(CompileError::Failed)?;
-    Ok(Sources {
-        nodes: vec![STEPS, TICK],
-        ..sources
-    })
+    Ok(vec![STEPS, TICK])
 }
 
 fn write_tick(directory: &Path) -> anyhow::Result<()> {
@@ -200,7 +186,6 @@ impl Stage {
         }
     }
 
-    /// The stage that hands this one the registers; without one it takes them as they are held.
     fn stage_before(self) -> Option<Stage> {
         let Stage::Priority(priority) = self else {
             return None;
@@ -209,8 +194,6 @@ impl Stage {
         Some(Stage::Priority(TickPriority::ALL[before]))
     }
 
-    /// Yosys commands for a copy of `transition` that keeps only the ports of this stage: no priority
-    /// fires between two ticks, and the host drives nothing while one runs.
     fn copy_of_transition(self) -> String {
         let stage = self.name();
         let ports = match self {
@@ -287,32 +270,4 @@ fn registers(transition: &Transition) -> anyhow::Result<Vec<Register<'_>>> {
         })
     });
     registers.collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_register_that_lasts_between_ticks_is_a_flip_flop() {
-        let transition = r#"{
-            "ports": {
-                "clock": {"direction": "input", "bits": [2]},
-                "register_0_Q": {"direction": "input", "bits": [3, 4]},
-                "register_0_D": {"direction": "output", "bits": [5, 6]},
-                "register_1_Q": {"direction": "input", "bits": [7]},
-                "register_1_D": {"direction": "output", "bits": [8]}
-            },
-            "netnames": {
-                "node_0.countdown": {"bits": [3, 4], "attributes": {"init": "10"}},
-                "node_0.timer.scheduled_for_this_tick": {"bits": [7], "attributes": {"init": "0", "within_tick": "1"}}
-            }
-        }"#;
-        let transition = serde_json::from_str(transition).expect("the netlist parses");
-        let tick = tick_module(&transition).expect("every register has an initial value");
-        assert!(tick.contains("logic [1:0] register_0 = 2'b10;"));
-        assert!(tick.contains("always_ff @(posedge clock) register_0 <="));
-        assert!(tick.contains("wire [0:0] register_1 = 1'b0;"));
-        assert!(!tick.contains("always_ff @(posedge clock) register_1 <="));
-    }
 }

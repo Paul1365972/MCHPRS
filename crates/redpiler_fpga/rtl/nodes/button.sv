@@ -1,6 +1,6 @@
 // A pressed button always has a pending tick, so a press need not ask whether it is pressed.
 module button #(
-    parameter logic [pkg::NODE_BITS-1:0] INDEX,
+    parameter logic [circuit_pkg::NODE_BITS-1:0] INDEX,
     parameter int DELAY,
     parameter logic POWERED,
     parameter int PENDING_DELAY
@@ -9,7 +9,7 @@ module button #(
     input logic tick_start,
     input logic firing,
     input logic taken_valid,
-    input logic [pkg::NODE_BITS-1:0] taken_node,
+    input logic [circuit_pkg::NODE_BITS-1:0] taken_node,
     output logic powered = POWERED,
     output logic [DELAY-1:0] countdown
 );

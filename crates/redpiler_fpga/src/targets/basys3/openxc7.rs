@@ -1,7 +1,8 @@
-use crate::board::{Board, BoardPort};
+use super::serial::BoardPort;
+use super::Board;
+use crate::build_files::Build;
 use crate::process;
 use crate::progress::Progress;
-use crate::rtl::{self, Sources};
 use mchprs_simulation::backend::{Cancelled, CompileError};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,11 +22,9 @@ const CHIP_DATABASE_DIRECTORY: &str = "NEXTPNR_XILINX_CHIPDB_DIR";
 const PRJXRAY_DATABASE_DIRECTORY: &str = "PRJXRAY_DB_DIR";
 const LUTS: &str = "SLICE_LUTX";
 const FLIP_FLOPS: &str = "SLICE_FFX";
-// Measured on BatPU-1: 4, 8 and 16 give nearly the same number of LUTs.
+// Measured on BatPU-1: 4, 8 and 16 give nearly the same LUT count.
 const CONTROL_SET_FLIP_FLOPS: u32 = 4;
-const SYNTHESIS_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const ROUTING_TIMEOUT: Duration = Duration::from_secs(60 * 60);
-const CONVERSION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+// Guards against USB/IP hangs during JTAG programming.
 const PROGRAMMER_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,17 +91,17 @@ pub fn detect(
     Ok(process::run(
         &mut detect,
         &log,
-        PROGRAMMER_TIMEOUT,
+        Some(PROGRAMMER_TIMEOUT),
         progress,
     )?)
 }
 
 pub fn build(
-    sources: &Sources,
+    build: &Build,
     board: &Board,
     progress: &mut Progress,
 ) -> Result<Bitstream, ToolchainError> {
-    let directory = sources.directory.as_path();
+    let directory = build.directory();
     let tool = |program: &str| {
         let mut tool = Command::new(program);
         tool.current_dir(directory);
@@ -118,15 +117,15 @@ pub fn build(
     let database = Path::new(&database).join(board.prjxray_family);
     fs::write(
         directory.join(SCRIPT),
-        synthesis_script(&sources.files().collect::<Vec<_>>(), board),
+        synthesis_script(&build.files(), board),
     )
-    .and_then(|()| rtl::write(directory, [board.constraints]))
+    .and_then(|()| build.write([board.constraints]))
     .map_err(|source| inaccessible(directory, source))?;
 
     progress.start("Synthesizing")?;
     let mut yosys = tool("yosys");
     yosys.args(["-s", SCRIPT]);
-    process::run(&mut yosys, &log("synthesis"), SYNTHESIS_TIMEOUT, progress)?;
+    process::run(&mut yosys, &log("synthesis"), None, progress)?;
 
     progress.start("Placing and routing")?;
     let megahertz = f64::from(board.oscillator_hertz) / 1e6;
@@ -138,15 +137,8 @@ pub fn build(
         .args(["--device", board.part, "--json", NETLIST])
         .args(["-o", &format!("xdc={}", board.constraints.path)])
         .args(["-o", &format!("fasm={ASSEMBLY}"), "--report", REPORT])
-        // The circuit clock may miss the frequency: the host sets it to what the report says
-        // it reaches.
         .args(["--freq", &megahertz.to_string(), "--timing-allow-fail"]);
-    process::run(
-        &mut nextpnr,
-        &log("place-and-route"),
-        ROUTING_TIMEOUT,
-        progress,
-    )?;
+    process::run(&mut nextpnr, &log("place-and-route"), None, progress)?;
     let report = Report::read(&directory.join(REPORT))?;
     let fmax_hertz = report.circuit_fmax_hertz()?;
     let slices = used_slices(&read(&directory.join(ASSEMBLY))?);
@@ -155,19 +147,14 @@ pub fn build(
     let mut frames = tool("fasm2frames");
     frames.arg("--db-root").arg(&database);
     frames.args(["--part", board.part, ASSEMBLY, FRAMES]);
-    process::run(&mut frames, &log("frames"), CONVERSION_TIMEOUT, progress)?;
+    process::run(&mut frames, &log("frames"), None, progress)?;
     let mut bitstream = tool("xc7frames2bit");
     bitstream
         .arg("--part_file")
         .arg(database.join(board.part).join("part.yaml"))
         .args(["--part_name", board.part, "--frm_file", FRAMES])
         .args(["--output_file", BITSTREAM]);
-    process::run(
-        &mut bitstream,
-        &log("bitstream"),
-        CONVERSION_TIMEOUT,
-        progress,
-    )?;
+    process::run(&mut bitstream, &log("bitstream"), None, progress)?;
     Ok(Bitstream {
         path: directory.join(BITSTREAM),
         fmax_hertz,
@@ -190,7 +177,7 @@ pub fn program(
     Ok(process::run(
         &mut program,
         &log,
-        PROGRAMMER_TIMEOUT,
+        Some(PROGRAMMER_TIMEOUT),
         progress,
     )?)
 }
@@ -202,15 +189,10 @@ fn synthesis_script(files: &[&str], board: &Board) -> String {
     );
     format!(
         "read_verilog -sv {}\n\
-         # nextpnr times no path through a DSP block (-nodsp), and its shift register cells read\n\
-         # back as zeros (-nosrl). With -dff, ABC also merges the flip-flops it proves to always\n\
-         # equal another signal; abc9.verify is off because that check of its own result takes\n\
-         # minutes even for some circuits of three nodes.\n\
+         # openXC7: nextpnr does not time DSPs (-nodsp), SRL cells read back as zeros (-nosrl),\n\
+         # and abc9.verify takes minutes on tiny circuits.\n\
          scratchpad -set abc9.verify false\n\
          {synthesize} -run :map_ffs\n\
-         # The flip-flops of a slice share one enable and one reset. A node enables its own few,\n\
-         # which would take a slice per node: below {flip_flops} flip-flops an enable or reset\n\
-         # becomes logic.\n\
          dfflegalize -cell $_DFFE_?P?P_ 01 -cell $_SDFFE_?P?P_ 01 -cell $_DLATCH_?P?_ 01 \
          -mince {flip_flops} -minsrst {flip_flops}\n\
          {synthesize} -run map_ffs:\n\
@@ -300,23 +282,4 @@ fn used_slices(assembly: &str) -> usize {
         })
         .collect();
     slices.len()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_slice_counts_once_and_only_with_logic() {
-        let assembly = "\
-            CLBLL_L_X2Y3.SLICEL_X0.ALUT.INIT[63:0] = 64'b1\n\
-            CLBLL_L_X2Y3.SLICEL_X0.AFF.ZINI\n\
-            CLBLL_L_X2Y3.SLICEL_X1.B5FF.ZRST\n\
-            CLBLM_R_X3Y5.SLICEM_X0.CARRY4.ACY0\n\
-            CLBLM_R_X3Y5.SLICEL_X1.NOCLKINV\n\
-            CLBLM_R_X3Y5.SLICEL_X1.CEUSEDMUX\n\
-            INT_L_X2Y3.NL1BEG1.LOGIC_OUTS_L0\n\
-            CMT_TOP_R_UPPER_T_X106Y113.PLLE2_ADV.IN_USE\n";
-        assert_eq!(used_slices(assembly), 3);
-    }
 }

@@ -19,7 +19,7 @@ pub const GRAPH_BACKENDS: &[&dyn GraphBackend] = &[
     #[cfg(feature = "phase")]
     &mchprs_redpiler_phase::backend::PhaseBackend,
     #[cfg(feature = "fpga")]
-    &mchprs_redpiler_fpga::backend::FpgaBackend,
+    &mchprs_redpiler_fpga::FpgaBackend,
 ];
 
 #[cfg(feature = "graph")]

@@ -1,9 +1,9 @@
 mod names;
 
-use names::{FiringPort, NodeModule, Parameter};
+pub use names::NodeModule;
+use names::{FiringPort, Parameter};
 
 use crate::analysis::CircuitAnalysis;
-use crate::protocol::INPUT_NODE_BITS;
 use mchprs_blocks::blocks::ComparatorMode;
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::circuit::{Circuit, NodeId};
@@ -32,8 +32,8 @@ impl CircuitSignal {
     pub fn port_type(self) -> &'static str {
         match self {
             Self::TakenValid | Self::ShownRead => "logic",
-            Self::TakenNode => "logic [pkg::NODE_BITS-1:0]",
-            Self::TakenInput => "pkg::input_t",
+            Self::TakenNode => "logic [circuit_pkg::NODE_BITS-1:0]",
+            Self::TakenInput => "circuit_pkg::input_t",
         }
     }
 }
@@ -217,12 +217,6 @@ pub fn lower(
     circuit: &Circuit,
     analysis: &CircuitAnalysis,
 ) -> Result<Vec<Option<Instance>>, CompileError> {
-    if circuit.len() > 1 << INPUT_NODE_BITS {
-        let count = circuit.len();
-        return Err(CompileError::Unsupported(format!(
-            "{count} nodes are more than the 2^{INPUT_NODE_BITS} that fpga's protocol addresses"
-        )));
-    }
     let instances: Vec<_> = circuit
         .ids()
         .map(|id| instance(circuit, id, analysis))

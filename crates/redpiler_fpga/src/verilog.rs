@@ -1,13 +1,14 @@
-use crate::analysis::CircuitAnalysis;
+use crate::analysis::{CircuitAnalysis, Firing};
+use crate::build_files::{self, CircuitSource};
 use crate::expr::{register_wire, Expressions};
 use crate::layout::{ReadbackScope, StateLayout};
 use crate::lower::{lower, CircuitSignal, Instance};
-use crate::protocol::Contents;
-use crate::rtl::CircuitSource;
+use crate::protocol::{self, Contents};
 use mchprs_redpiler::circuit::{Circuit, NodeId};
 use mchprs_redpiler::graph::{LinkKind, SignalKind};
 use mchprs_redstone::tick_queue::TickPriority;
 use mchprs_simulation::backend::CompileError;
+use sha2::{Digest, Sha256};
 use std::fmt::Display;
 use strum::VariantArray;
 
@@ -19,31 +20,68 @@ pub struct Design {
 }
 
 impl Design {
-    pub fn new(
-        circuit: &Circuit,
-        scope: ReadbackScope,
-        build_id: u32,
-    ) -> Result<Design, CompileError> {
+    pub fn new(circuit: &Circuit, scope: ReadbackScope) -> Result<Design, CompileError> {
         let analysis = CircuitAnalysis::of(circuit);
         let instances = lower(circuit, &analysis)?;
         let layout = StateLayout::new(circuit, &instances, scope);
-        let shown_bits = layout.bits(Contents::Shown);
         let state_bits = layout.bits(Contents::All);
-        let package = format!(
-            "package circuit_pkg;\n    \
-             localparam int SHOWN_BITS = {shown_bits};\n    \
-             localparam int STATE_BITS = {state_bits};\n    \
-             localparam logic [31:0] BUILD_ID = 32'h{build_id:08x};\n\
-             endpackage\n"
-        );
+        let shown_words = layout.words(Contents::Shown);
+        let state_words = layout.words(Contents::All);
+        let node_bits = (usize::BITS - circuit.len().saturating_sub(1).leading_zeros()).max(1);
         let expressions = Expressions::new(circuit, &analysis, &instances, &layout);
         let nodes = nodes_module(&instances, &layout, &expressions);
+        let wire_defs = protocol::package_definitions();
+        let firing_defs = Firing::package_definitions();
+        let build_id = design_hash(
+            state_bits,
+            shown_words,
+            state_words,
+            node_bits,
+            &wire_defs,
+            &firing_defs,
+            &nodes,
+        );
+        let package = format!(
+            "package circuit_pkg;\n    \
+             localparam int NODE_BITS = {node_bits};\n    \
+             localparam int STATE_BITS = {state_bits};\n    \
+             localparam int SHOWN_WORDS = {shown_words};\n    \
+             localparam int STATE_WORDS = {state_words};\n    \
+             localparam logic [31:0] BUILD_ID = 32'h{build_id:08x};\n\
+             {wire_defs}\
+             {firing_defs}\
+             endpackage\n"
+        );
         Ok(Design {
             source: CircuitSource { package, nodes },
             layout,
             build_id,
         })
     }
+}
+
+fn design_hash(
+    state_bits: usize,
+    shown_words: usize,
+    state_words: usize,
+    node_bits: u32,
+    wire_defs: &str,
+    firing_defs: &str,
+    nodes: &str,
+) -> u32 {
+    let mut hasher = Sha256::new();
+    hasher.update((state_bits as u64).to_le_bytes());
+    hasher.update((shown_words as u64).to_le_bytes());
+    hasher.update((state_words as u64).to_le_bytes());
+    hasher.update(node_bits.to_le_bytes());
+    hasher.update(wire_defs.as_bytes());
+    hasher.update(firing_defs.as_bytes());
+    for source in build_files::core_rtl() {
+        hasher.update(source.text.as_bytes());
+    }
+    hasher.update(nodes.as_bytes());
+    let digest = hasher.finalize();
+    u32::from_le_bytes(digest[..4].try_into().unwrap())
 }
 
 fn nodes_module(
@@ -87,7 +125,7 @@ fn nodes_module(
     format!(
         "module nodes (\n    \
          input logic clock,\n    \
-         input logic [{firing_end}:0] firing,\n\
+         input logic [{firing_end}:0] firing,\n    \
          {circuit_signals}    \
          output logic [circuit_pkg::STATE_BITS-1:0] state\n\
          );\n\

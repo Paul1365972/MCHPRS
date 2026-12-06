@@ -7,16 +7,12 @@ use mchprs_redpiler::graph::NodeState;
 use mchprs_redpiler::nodes::Snapshot;
 use mchprs_redstone::tick_queue::PendingTick;
 
-const NARROWEST_PORT_BITS: usize = 1;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadbackScope {
     All,
     Observed,
 }
 
-/// The shown registers come first in the state vector, so a read of the shown state is a prefix
-/// of the whole.
 #[derive(Debug, Clone)]
 pub struct StateLayout {
     scope: ReadbackScope,
@@ -77,13 +73,14 @@ impl StateLayout {
         };
         let shown_bits = place(true);
         let state_bits = place(false);
+        debug_assert!(shown_bits <= state_bits);
         StateLayout {
             scope,
             registers,
             initial_states: circuit.initial().states,
             shown_nodes: circuit.ids().filter(|&node| is_shown_node(node)).collect(),
-            shown_bits: shown_bits.max(NARROWEST_PORT_BITS),
-            state_bits: state_bits.max(NARROWEST_PORT_BITS),
+            shown_bits: shown_bits.max(1),
+            state_bits: state_bits.max(1),
         }
     }
 
@@ -103,12 +100,17 @@ impl StateLayout {
 
     pub fn bits(&self, contents: Contents) -> usize {
         match contents {
+            Contents::None => 0,
             Contents::Shown => self.shown_bits,
             Contents::All => self.state_bits,
         }
     }
 
-    pub fn decode_shown(&self, state: &[u8]) -> anyhow::Result<ShownState> {
+    pub fn words(&self, contents: Contents) -> usize {
+        self.bits(contents).div_ceil(32)
+    }
+
+    pub fn decode_shown(&self, state: &[u32]) -> anyhow::Result<ShownState> {
         self.check_length(Contents::Shown, state)?;
         let mut shown = ShownState::default();
         for &node in &self.shown_nodes {
@@ -121,23 +123,24 @@ impl StateLayout {
         Ok(shown)
     }
 
-    fn check_length(&self, contents: Contents, state: &[u8]) -> anyhow::Result<()> {
-        let expected = self.bits(contents).div_ceil(8);
+    fn check_length(&self, contents: Contents, state: &[u32]) -> anyhow::Result<()> {
+        let expected = self.words(contents);
         let actual = state.len();
         ensure!(
             actual == expected,
-            "the board sent {actual} bytes of state where the circuit has {expected}"
+            "the board sent {actual} words of state where the circuit has {expected}"
         );
         Ok(())
     }
 
-    fn register_values(&self, node: NodeId, state: &[u8], contents: Contents) -> RegisterValues {
+    fn register_values(&self, node: NodeId, state: &[u32], contents: Contents) -> RegisterValues {
         let mut registers = RegisterValues {
             state: self.initial_states[node.index()],
             ..RegisterValues::default()
         };
         let read = self.registers[node.index()].iter();
         let read = read.filter(|(register, _)| match contents {
+            Contents::None => false,
             Contents::Shown => register.is_shown(),
             Contents::All => true,
         });
@@ -168,7 +171,7 @@ impl StateLayout {
         registers
     }
 
-    pub fn decode_snapshot(&self, state: &[u8]) -> anyhow::Result<Snapshot> {
+    pub fn decode_snapshot(&self, state: &[u32]) -> anyhow::Result<Snapshot> {
         ensure!(
             self.is_complete(),
             "the board does not read back every register"
@@ -194,9 +197,15 @@ impl StateLayout {
     }
 }
 
-fn read_bits(state: &[u8], offset: usize, width: usize) -> u32 {
-    let bits = offset..offset + width;
-    bits.rev().fold(0, |value, bit| {
-        value << 1 | u32::from(state[bit / 8] >> (bit % 8) & 1)
-    })
+fn read_bits(words: &[u32], offset: usize, width: usize) -> u32 {
+    debug_assert!((1..32).contains(&width));
+    let word = offset / 32;
+    let bit = offset % 32;
+    let mask = (1u32 << width) - 1;
+    let low = words[word] >> bit;
+    if bit + width <= 32 {
+        low & mask
+    } else {
+        (low | (words[word + 1] << (32 - bit))) & mask
+    }
 }

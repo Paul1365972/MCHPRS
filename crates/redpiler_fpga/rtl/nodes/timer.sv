@@ -5,7 +5,7 @@
 module timer #(
     parameter int DELAY,
     parameter int PENDING_DELAY,
-    parameter int FIRES = pkg::FIRES_ON_EXPIRY,
+    parameter int FIRES = circuit_pkg::FIRES_ON_EXPIRY,
     localparam logic [DELAY:0] PENDING_TICK = (DELAY + 1)'(1) << PENDING_DELAY
 ) (
     input logic clock,
@@ -26,8 +26,8 @@ module timer #(
 
     always_comb begin
         case (FIRES)
-            pkg::FIRES_IN_PRIORITY: fire = firing;
-            pkg::FIRES_ON_TICK_START_MISMATCH: fire = firing && tick_start_mismatch;
+            circuit_pkg::FIRES_IN_PRIORITY: fire = firing;
+            circuit_pkg::FIRES_ON_TICK_START_MISMATCH: fire = firing && tick_start_mismatch;
             default: fire = firing && scheduled_for_this_tick;
         endcase
         next_countdown = countdown;

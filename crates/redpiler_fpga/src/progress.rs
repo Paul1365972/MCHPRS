@@ -5,13 +5,13 @@ use tracing::info;
 
 pub struct Progress<'a, 'b> {
     context: &'a mut GraphContext<'b>,
-    stages: usize,
+    stages: &'a [&'static str],
     started: usize,
     running: Option<(&'static str, Instant)>,
 }
 
 impl<'a, 'b> Progress<'a, 'b> {
-    pub fn new(context: &'a mut GraphContext<'b>, stages: usize) -> Progress<'a, 'b> {
+    pub fn new(context: &'a mut GraphContext<'b>, stages: &'a [&'static str]) -> Progress<'a, 'b> {
         Progress {
             context,
             stages,
@@ -21,6 +21,7 @@ impl<'a, 'b> Progress<'a, 'b> {
     }
 
     pub fn start(&mut self, stage: &'static str) -> Result<(), Cancelled> {
+        debug_assert_eq!(self.stages.get(self.started).copied(), Some(stage));
         self.finish();
         self.running = Some((stage, Instant::now()));
         let completed = self.started;
@@ -28,7 +29,7 @@ impl<'a, 'b> Progress<'a, 'b> {
         self.context.report(CompileStep {
             name: stage,
             completed,
-            total: self.stages,
+            total: self.stages.len(),
         })
     }
 

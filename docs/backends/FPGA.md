@@ -49,6 +49,7 @@ The same as [`phase`](Phase.md#passes).
 | `--wire-dot-out` | `-d` | Treat redstone wire without connections (dots) as outputs. |
 | `--wire-cross-out` | `-c` | Treat redstone wire connected on all four sides (crosses) as outputs. |
 | `--illegal-states-out` | `-l` | Treat redstone wire connected on exactly one side as outputs. |
+| `--basys3` | | Run the circuit on a Digilent Basys 3 board (default). |
 | `--port=<path>` | | The serial port of the board, if more than one is attached. |
 | `--simulate` | | Run the circuit in Verilator instead of on a board. |
 
@@ -57,8 +58,8 @@ The same as [`phase`](Phase.md#passes).
 - `fpga` cannot halt on [breakpoints](../Redpiler.md#breakpoints).
 - The board is read at intervals, so a component that changes and changes back between two reads is not shown. A player does not hear an iron trapdoor that opens and closes between two reads.
 - A settle can run past the tick at which the circuit settles.
+- A counted run is limited to 2^40 - 1 ticks.
 - With `--simulate`, the simulation clocks the circuit only while it answers a request and for a short while after, so a run without a tick count advances only as requests arrive and is slow.
-- With `--simulate`, Verilator gets 30 minutes to build the simulation. On eight cores with 16 GB of memory that is enough for about 40,000 components.
 
 ## Tests
 
