@@ -80,9 +80,7 @@ pub(crate) fn neighbor_changed(
         return;
     }
     let output = calculate_output(world, pos, comparator);
-    if output != output_signal(world, pos)
-        || comparator.powered != should_turn_on(world, pos, comparator)
-    {
+    if output != output_signal(world, pos) || comparator.powered == output.is_zero() {
         let prioritized = diode::is_prioritized(world, pos, comparator.facing);
         world.schedule_tick(pos, DELAY_TICKS, tick_priority(prioritized), state);
     }
@@ -98,16 +96,16 @@ pub(crate) fn tick(world: &mut impl RedstoneWorld, pos: BlockPos, comparator: Co
                 output_strength: output,
             }),
         );
-    } else if comparator.mode != ComparatorMode::Compare {
-        return;
     }
-    let should_be_powered = should_turn_on(world, pos, comparator);
-    if comparator.powered != should_be_powered {
+    let powered = !output.is_zero();
+    if comparator.powered != powered {
         let toggled = Comparator {
-            powered: should_be_powered,
+            powered,
             ..comparator
         };
         update::set_block(world, pos, Block::Comparator(toggled), Notify::Shapes);
+    } else if old_output == output && comparator.mode == ComparatorMode::Subtract {
+        return;
     }
     diode::update_neighbors_in_front(world, pos, comparator.facing.block_face());
 }
@@ -141,13 +139,6 @@ fn calculate_output(
     let input = input_signal(world, pos, comparator.facing);
     let side = diode::side_signal(world, pos, comparator.facing);
     comparator.mode.output(input, side)
-}
-
-fn should_turn_on(world: &impl BlockView, pos: BlockPos, comparator: Comparator) -> bool {
-    let input = input_signal(world, pos, comparator.facing);
-    let side = diode::side_signal(world, pos, comparator.facing);
-    !input.is_zero()
-        && (input > side || (input == side && comparator.mode == ComparatorMode::Compare))
 }
 
 fn input_signal(
