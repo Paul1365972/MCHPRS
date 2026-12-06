@@ -38,6 +38,7 @@ impl From<ExtractError> for CompileError {
     fn from(error: ExtractError) -> CompileError {
         match error {
             ExtractError::Port(error) => CompileError::Port(error),
+            error @ ExtractError::ComparatorOutput(..) => CompileError::Stale(error.to_string()),
             error => CompileError::Unsupported(error.to_string()),
         }
     }

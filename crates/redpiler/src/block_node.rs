@@ -29,13 +29,18 @@ pub(crate) fn component_of(
             delay: repeater.delay,
             prioritized: diode::is_prioritized(world, pos, repeater.facing),
         },
-        Block::Comparator(comparator) => NodeKind::Comparator {
-            mode: comparator.mode,
-            far_input: comparator::far_input(world, pos, comparator.facing)
-                .map(|power| within_fifteen(power, pos))
-                .transpose()?,
-            prioritized: diode::is_prioritized(world, pos, comparator.facing),
-        },
+        Block::Comparator(comparator) => {
+            if comparator.powered == power.is_zero() {
+                return Err(ExtractError::ComparatorOutput(pos, power.get()));
+            }
+            NodeKind::Comparator {
+                mode: comparator.mode,
+                far_input: comparator::far_input(world, pos, comparator.facing)
+                    .map(|power| within_fifteen(power, pos))
+                    .transpose()?,
+                prioritized: diode::is_prioritized(world, pos, comparator.facing),
+            }
+        }
         Block::RedstoneTorch { .. } | Block::RedstoneWallTorch { .. } => NodeKind::Torch,
         Block::RedstoneWire(_) => NodeKind::Wire,
         _ if block.button().is_some() => NodeKind::Button {

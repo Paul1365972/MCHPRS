@@ -47,6 +47,10 @@ pub enum ExtractError {
     Port(#[from] PortError),
     #[error("signal strength above 15 at {0}")]
     AboveFifteen(BlockPos),
+    #[error(
+        "the comparator at {0} has a saved strength of {1} that disagrees with its powered state"
+    )]
+    ComparatorOutput(BlockPos, u8),
 }
 
 pub fn extract(source: &Source<'_>, options: &ExtractOptions) -> Result<Graph, ExtractError> {
