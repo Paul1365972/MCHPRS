@@ -1,7 +1,6 @@
 mod names;
 
-pub use names::NodeModule;
-use names::{FiringPort, Parameter};
+pub use names::{FiringPort, NodeModule, Parameter};
 
 use crate::analysis::CircuitAnalysis;
 use mchprs_blocks::blocks::ComparatorMode;
@@ -12,33 +11,24 @@ use mchprs_redstone::tick_queue::TickPriority;
 use mchprs_redstone::{attached, comparator, plate, repeater, torch, LAMP_OFF_DELAY_TICKS};
 use mchprs_simulation::backend::CompileError;
 use std::iter;
-use strum::{Display, VariantArray};
+use strum::Display;
 
 const TICK_START_PRIORITY: TickPriority = TickPriority::Highest;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, VariantArray)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, Display)]
 #[strum(serialize_all = "snake_case")]
 pub enum CircuitSignal {
-    TakenValid,
-    TakenNode,
+    Selected,
     TakenInput,
     ShownRead,
 }
 
 impl CircuitSignal {
-    const INPUT: &'static [Self] = &[Self::TakenValid, Self::TakenNode, Self::TakenInput];
-    const PRESS: &'static [Self] = &[Self::TakenValid, Self::TakenNode];
-
-    pub fn port_type(self) -> &'static str {
-        match self {
-            Self::TakenValid | Self::ShownRead => "logic",
-            Self::TakenNode => "logic [circuit_pkg::NODE_BITS-1:0]",
-            Self::TakenInput => "circuit_pkg::input_t",
-        }
-    }
+    const INPUT: &'static [Self] = &[Self::Selected, Self::TakenInput];
+    const PRESS: &'static [Self] = &[Self::Selected];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Register {
     Powered,
     Strength,
@@ -114,7 +104,7 @@ impl Register {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum PriorityRule {
     Fixed(TickPriority),
     ByOutput { off: TickPriority, on: TickPriority },
@@ -196,11 +186,6 @@ impl Instance {
         self
     }
 
-    fn with_input(self, id: NodeId, circuit_signals: &[CircuitSignal]) -> Instance {
-        self.with_parameters(&[(Parameter::Index, id.index() as u32)])
-            .with_circuit_signals(circuit_signals)
-    }
-
     fn with_firing_ports(mut self, firing_ports: &[(FiringPort, TickPriority)]) -> Instance {
         self.firing_ports.extend(firing_ports);
         self
@@ -242,8 +227,9 @@ fn instance(
     };
     let node = circuit.node(id);
     let fires = [(Parameter::Fires, analysis.firing(id) as u32)];
-    let binary_input =
-        || Instance::new(NodeModule::BinaryInput, Powered).with_input(id, CircuitSignal::INPUT);
+    let binary_input = || {
+        Instance::new(NodeModule::BinaryInput, Powered).with_circuit_signals(CircuitSignal::INPUT)
+    };
     let can_lock = circuit
         .inputs(id)
         .iter()
@@ -257,13 +243,14 @@ fn instance(
         NodeKind::Lever => binary_input(),
         NodeKind::Repeater { .. } | NodeKind::Torch if node.is_input() => binary_input(),
         NodeKind::Comparator { .. } if node.is_input() => {
-            Instance::new(NodeModule::StrengthInput, Strength).with_input(id, CircuitSignal::INPUT)
+            Instance::new(NodeModule::StrengthInput, Strength)
+                .with_circuit_signals(CircuitSignal::INPUT)
         }
         NodeKind::Button { press_ticks } => Instance::new(NodeModule::Button, Powered)
-            .with_input(id, CircuitSignal::PRESS)
+            .with_circuit_signals(CircuitSignal::PRESS)
             .with_timer(press_ticks.into(), Fixed(attached::BUTTON_PRIORITY)),
         NodeKind::PressurePlate => Instance::new(NodeModule::Plate, Powered)
-            .with_input(id, CircuitSignal::INPUT)
+            .with_circuit_signals(CircuitSignal::INPUT)
             .with_register(Touched)
             .with_timer(plate::PRESS_TICKS, Fixed(plate::RECHECK_PRIORITY)),
         NodeKind::Torch => Instance::new(NodeModule::Torch, Powered)

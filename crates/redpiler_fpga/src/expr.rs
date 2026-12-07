@@ -1,5 +1,4 @@
 use crate::analysis::{strengths_of, CircuitAnalysis};
-use crate::layout::StateLayout;
 use crate::lower::{Instance, Register};
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::analysis::ss_sets::SSSet;
@@ -13,17 +12,70 @@ enum Output {
     Strength,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Term<T> {
-    Fixed(T),
-    Signal(String),
+#[derive(Debug, serde::Serialize)]
+pub enum Expr {
+    Literal(u8),
+    Power(NodeId),
+    Nonzero(NodeId),
+    AtLeast(NodeId, u8),
+    Attenuated(NodeId, u8),
+    Any(Vec<Expr>),
+    Maximum(Vec<Expr>),
+    Select {
+        condition: Box<Expr>,
+        high: u8,
+        low: Box<Expr>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+pub enum Encoding {
+    Fixed(u8),
+    OneBit { high: u8, low: u8 },
+    Signal,
+}
+
+impl Expr {
+    pub fn into_input(self) -> (Encoding, Self) {
+        match self {
+            Self::Literal(value) => (Encoding::Fixed(value), self),
+            Self::Select {
+                high,
+                condition,
+                low,
+            } if let Self::Literal(low) = *low => (Encoding::OneBit { high, low }, *condition),
+            _ => (Encoding::Signal, self),
+        }
+    }
+
+    pub fn render(&self, power: &impl Fn(NodeId) -> String) -> String {
+        match self {
+            Self::Literal(strength) => format!("4'd{strength}"),
+            Self::Power(node) => power(*node),
+            Self::Nonzero(node) => format!("|{}", power(*node)),
+            Self::AtLeast(node, floor) => format!("({} >= 4'd{floor})", power(*node)),
+            Self::Attenuated(node, weight) => {
+                format!("pkg::attenuated({}, 4'd{weight})", power(*node))
+            }
+            Self::Any(terms) => any(terms, power),
+            Self::Maximum(terms) => maximum(terms, power),
+            Self::Select {
+                condition,
+                high,
+                low,
+            } => format!(
+                "({} ? 4'd{high} : {})",
+                condition.render(power),
+                low.render(power)
+            ),
+        }
+    }
 }
 
 pub struct Expressions<'a> {
     circuit: &'a Circuit,
     analysis: &'a CircuitAnalysis,
     instances: &'a [Option<Instance>],
-    layout: &'a StateLayout,
 }
 
 impl<'a> Expressions<'a> {
@@ -31,24 +83,19 @@ impl<'a> Expressions<'a> {
         circuit: &'a Circuit,
         analysis: &'a CircuitAnalysis,
         instances: &'a [Option<Instance>],
-        layout: &'a StateLayout,
     ) -> Expressions<'a> {
         Expressions {
             circuit,
             analysis,
             instances,
-            layout,
         }
     }
 
-    pub fn on(&self, node: NodeId, kind: LinkKind) -> String {
-        match self.any_link_reaches(node, kind, 1) {
-            Term::Fixed(on) => format!("1'b{}", u8::from(on)),
-            Term::Signal(signal) => signal,
-        }
+    pub fn on(&self, node: NodeId, kind: LinkKind) -> Expr {
+        self.any_link_reaches(node, kind, 1)
     }
 
-    pub fn strength(&self, node: NodeId, kind: LinkKind) -> String {
+    pub fn strength(&self, node: NodeId, kind: LinkKind) -> Expr {
         let links: Vec<_> = self.links(node, kind).collect();
         let carried: Vec<SSSet> = links.iter().map(|link| self.carried_set(link)).collect();
         let strengths = strengths_of(carried.iter().copied().fold(SSSet::ZERO, SSSet::combine));
@@ -63,31 +110,34 @@ impl<'a> Expressions<'a> {
         let mut signals = Vec::new();
         for link in links {
             match self.carried_term(link) {
-                Term::Fixed(strength) => fixed = fixed.max(strength),
-                Term::Signal(signal) => signals.push(signal),
+                Expr::Literal(strength) => fixed = fixed.max(strength),
+                signal => signals.push(signal),
             }
         }
         if fixed != 0 || signals.is_empty() {
-            signals.push(format!("4'd{fixed}"));
+            signals.push(Expr::Literal(fixed));
         }
-        maximum(&signals)
+        if signals.len() == 1 {
+            signals.pop().unwrap()
+        } else {
+            Expr::Maximum(signals)
+        }
     }
 
-    fn highest_reached(
-        &self,
-        node: NodeId,
-        kind: LinkKind,
-        strengths: &[SignalStrength],
-    ) -> String {
+    fn highest_reached(&self, node: NodeId, kind: LinkKind, strengths: &[SignalStrength]) -> Expr {
         let (lowest, higher) = strengths
             .split_first()
             .expect("a node's input has a strength");
-        let mut highest = format!("4'd{lowest}");
+        let mut highest = Expr::Literal(lowest.get());
         for strength in higher {
             highest = match self.any_link_reaches(node, kind, strength.get()) {
-                Term::Fixed(true) => format!("4'd{strength}"),
-                Term::Fixed(false) => highest,
-                Term::Signal(reached) => format!("({reached} ? 4'd{strength} : {highest})"),
+                Expr::Literal(0) => highest,
+                Expr::Literal(_) => Expr::Literal(strength.get()),
+                condition => Expr::Select {
+                    condition: Box::new(condition),
+                    high: strength.get(),
+                    low: Box::new(highest),
+                },
             };
         }
         highest
@@ -120,68 +170,55 @@ impl<'a> Expressions<'a> {
         }
     }
 
-    fn read(&self, node: NodeId) -> String {
-        let instance = self.instances[node.index()].as_ref();
-        let power = instance.expect("a node without an instance is fixed").power;
-        register_wire(self.layout, node, power)
-    }
-
-    fn any_link_reaches(&self, node: NodeId, kind: LinkKind, threshold: u8) -> Term<bool> {
+    fn any_link_reaches(&self, node: NodeId, kind: LinkKind, threshold: u8) -> Expr {
         let mut signals = Vec::new();
         for link in self.links(node, kind) {
             match self.link_reaches(link, threshold) {
-                Term::Fixed(true) => return Term::Fixed(true),
-                Term::Fixed(false) => {}
-                Term::Signal(signal) => signals.push(signal),
+                Expr::Literal(0) => {}
+                Expr::Literal(_) => return Expr::Literal(1),
+                signal => signals.push(signal),
             }
         }
-        match signals.is_empty() {
-            true => Term::Fixed(false),
-            false => Term::Signal(signals.join(" || ")),
+        match signals.len() {
+            0 => Expr::Literal(0),
+            1 => signals.pop().unwrap(),
+            _ => Expr::Any(signals),
         }
     }
 
-    fn link_reaches(&self, link: &Link, threshold: u8) -> Term<bool> {
+    fn link_reaches(&self, link: &Link, threshold: u8) -> Expr {
         let floor = threshold + link.weight;
         let strengths = self.analysis.strengths(link.source);
         match self.output(link.source) {
-            Output::Fixed(strength) => Term::Fixed(strength >= floor),
-            Output::OneBit { low, .. } if low >= floor => Term::Fixed(true),
-            Output::OneBit { high, .. } if high < floor => Term::Fixed(false),
-            Output::OneBit { .. } => Term::Signal(self.read(link.source)),
-            Output::Strength if strengths.min() >= floor => Term::Fixed(true),
-            Output::Strength if strengths.max() < floor => Term::Fixed(false),
+            Output::Fixed(strength) => Expr::Literal((strength >= floor).into()),
+            Output::OneBit { low, .. } if low >= floor => Expr::Literal(1),
+            Output::OneBit { high, .. } if high < floor => Expr::Literal(0),
+            Output::OneBit { .. } => Expr::Power(link.source),
+            Output::Strength if strengths.min() >= floor => Expr::Literal(1),
+            Output::Strength if strengths.max() < floor => Expr::Literal(0),
             Output::Strength if (1..floor).any(|weak| strengths.contains(weak)) => {
-                Term::Signal(format!("{} >= 4'd{floor}", self.read(link.source)))
+                Expr::AtLeast(link.source, floor)
             }
-            Output::Strength => Term::Signal(format!("|{}", self.read(link.source))),
+            Output::Strength => Expr::Nonzero(link.source),
         }
     }
 
-    fn carried_term(&self, link: &Link) -> Term<u8> {
+    fn carried_term(&self, link: &Link) -> Expr {
         let carried = |strength: u8| strength.saturating_sub(link.weight);
         match self.output(link.source) {
-            Output::Fixed(strength) => Term::Fixed(carried(strength)),
-            _ if self.carried_set(link).max() == 0 => Term::Fixed(0),
+            Output::Fixed(strength) => Expr::Literal(carried(strength)),
+            _ if self.carried_set(link).max() == 0 => Expr::Literal(0),
             Output::OneBit { low, high } => {
                 let (low, high) = (carried(low), carried(high));
-                let wire = self.read(link.source);
-                Term::Signal(format!("({wire} ? 4'd{high} : 4'd{low})"))
+                Expr::Select {
+                    condition: Box::new(Expr::Power(link.source)),
+                    high,
+                    low: Box::new(Expr::Literal(low)),
+                }
             }
-            Output::Strength if link.weight == 0 => Term::Signal(self.read(link.source)),
-            Output::Strength => {
-                let (wire, weight) = (self.read(link.source), link.weight);
-                Term::Signal(format!("pkg::attenuated({wire}, 4'd{weight})"))
-            }
+            Output::Strength if link.weight == 0 => Expr::Power(link.source),
+            Output::Strength => Expr::Attenuated(link.source, link.weight),
         }
-    }
-}
-
-pub fn register_wire(layout: &StateLayout, node: NodeId, register: Register) -> String {
-    match (layout.offset(node, register), register.width()) {
-        (Some(offset), 1) => format!("state[{offset}]"),
-        (Some(offset), width) => format!("state[{offset} +: {width}]"),
-        (None, _) => format!("{}_{}", register.port(), node.index()),
     }
 }
 
@@ -192,12 +229,35 @@ fn nonzero_strengths(set: SSSet) -> usize {
         .count()
 }
 
-fn maximum(strengths: &[String]) -> String {
-    match strengths {
-        [strength] => strength.clone(),
-        strengths => {
-            let (first, second) = strengths.split_at(strengths.len() / 2);
-            format!("pkg::maximum({}, {})", maximum(first), maximum(second))
-        }
+fn any(terms: &[Expr], power: &impl Fn(NodeId) -> String) -> String {
+    if terms.len() <= 8 {
+        return terms
+            .iter()
+            .map(|term| term.render(power))
+            .collect::<Vec<_>>()
+            .join(" || ");
     }
+    let (left, right) = terms.split_at(terms.len() / 2);
+    format!(
+        "({}) ||\n            ({})",
+        any(left, power),
+        any(right, power)
+    )
+}
+
+fn maximum(terms: &[Expr], power: &impl Fn(NodeId) -> String) -> String {
+    if let [term] = terms {
+        return term.render(power);
+    }
+    let (left, right) = terms.split_at(terms.len() / 2);
+    let space = if terms.len() > 8 {
+        "\n            "
+    } else {
+        " "
+    };
+    format!(
+        "pkg::maximum({},{space}{})",
+        maximum(left, power),
+        maximum(right, power)
+    )
 }

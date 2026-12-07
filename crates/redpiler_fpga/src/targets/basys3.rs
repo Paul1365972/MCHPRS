@@ -127,7 +127,7 @@ impl Target for Basys3 {
             .map_err(CompileError::Failed)?;
 
         progress.start("Composing tick")?;
-        build.compose_tick(progress)?;
+        let build_id = build.compose_tick(progress)?;
 
         let bitstream = openxc7::build(build, &BOARD, progress)?;
         info!(
@@ -147,9 +147,10 @@ impl Target for Basys3 {
             bitstream.fmax_hertz / 1e6,
             clock_hertz / 1e6
         );
-        configure_clock(&mut link, setting, build.build_id()).map_err(CompileError::Failed)?;
+        configure_clock(&mut link, setting, build_id).map_err(CompileError::Failed)?;
 
         Ok(Session {
+            build_id,
             link: Box::new(link),
             clock_hertz,
             clock_pace: ClockPace::RealTime,

@@ -84,7 +84,7 @@ impl GraphBackend for FpgaBackend {
 
         progress.start("Lowering")?;
         let design = Design::new(circuit, scope)?;
-        let mut build = Build::create(&design.source, design.build_id)?;
+        let mut build = Build::create(&design)?;
         let session = match target.bring_up(&mut build, flags, &mut progress) {
             Ok(session) => session,
             Err(error) => return Err(build.keep_if_a_tool_failed(error)),
@@ -92,7 +92,7 @@ impl GraphBackend for FpgaBackend {
         let keep_alive = session.keep_build_dir.then(|| build.into_directory());
 
         progress.start("Checking circuit")?;
-        let engine = FpgaEngine::connect(session, keep_alive, circuit, &design)
+        let engine = FpgaEngine::connect(session, keep_alive, circuit, design.layout)
             .map_err(CompileError::Failed)?;
         progress.finish();
         Ok(Box::new(engine))

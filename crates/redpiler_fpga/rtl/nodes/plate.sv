@@ -1,6 +1,5 @@
 // A pressed plate always has a pending tick, so a touch need not ask whether it is pressed.
 module plate #(
-    parameter logic [circuit_pkg::NODE_BITS-1:0] INDEX,
     parameter int DELAY,
     parameter logic POWERED,
     parameter logic TOUCHED,
@@ -9,8 +8,7 @@ module plate #(
     input logic clock,
     input logic tick_start,
     input logic firing,
-    input logic taken_valid,
-    input logic [circuit_pkg::NODE_BITS-1:0] taken_node,
+    input logic selected,
     input circuit_pkg::input_t taken_input,
     output logic powered = POWERED,
     output logic touched = TOUCHED,
@@ -42,7 +40,7 @@ module plate #(
     );
 
     always_ff @(posedge clock) begin
-        was_selected <= taken_valid && taken_node == INDEX;
+        was_selected <= selected;
         powered <= pressed || (powered && !released);
         touched <= touched_next;
     end

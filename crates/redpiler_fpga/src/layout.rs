@@ -7,13 +7,13 @@ use mchprs_redpiler::graph::NodeState;
 use mchprs_redpiler::nodes::Snapshot;
 use mchprs_redstone::tick_queue::PendingTick;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ReadbackScope {
     All,
     Observed,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct StateLayout {
     scope: ReadbackScope,
     registers: Vec<Vec<(Register, usize)>>,
@@ -86,10 +86,6 @@ impl StateLayout {
 
     pub fn is_complete(&self) -> bool {
         self.scope == ReadbackScope::All
-    }
-
-    pub fn holds_no_register(&self) -> bool {
-        self.registers.iter().all(Vec::is_empty)
     }
 
     pub fn offset(&self, node: NodeId, register: Register) -> Option<usize> {

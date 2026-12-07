@@ -16,6 +16,7 @@ pub enum ClockPace {
 }
 
 pub struct Session {
+    pub build_id: u32,
     pub link: Box<dyn Link>,
     pub clock_hertz: f64,
     pub clock_pace: ClockPace,

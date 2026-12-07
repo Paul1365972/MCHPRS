@@ -1,275 +1,131 @@
+mod gates;
+mod graph;
+mod netlist;
+mod template;
+mod wiring;
+
 use crate::process;
 use crate::progress::Progress;
-use anyhow::{ensure, Context};
-use mchprs_redstone::tick_queue::TickPriority;
+use anyhow::Context;
+pub use graph::Graph;
 use mchprs_simulation::backend::CompileError;
-use serde::Deserialize;
-use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs;
+use netlist::Module;
+use std::fmt::Write as _;
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::process::Command;
+use template::Template;
 
-const SCRIPT: &str = "transitions.ys";
-const NETLIST: &str = "transition.json";
-const STEPS: &str = "transitions.v";
-const TICK: &str = "tick.sv";
-const REGISTER_PREFIX: &str = "register_";
-
-#[derive(Debug, Deserialize)]
-struct Netlist {
-    modules: HashMap<String, Transition>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Transition {
-    ports: BTreeMap<String, Port>,
-    netnames: HashMap<String, Net>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Port {
-    direction: Direction,
-    bits: Vec<Value>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Direction {
-    Input,
-    Output,
-}
-
-#[derive(Debug, Deserialize)]
-struct Net {
-    bits: Vec<Value>,
-    attributes: Attributes,
-}
-
-#[derive(Debug, Deserialize)]
-struct Attributes {
-    init: Option<String>,
-    within_tick: Option<String>,
-}
-
-struct Register<'a> {
-    name: &'a str,
-    width: usize,
-    initial: String,
-    is_within_tick: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stage {
-    BetweenTicks,
-    Priority(TickPriority),
-}
+pub const FILE: &str = "tick.sv";
 
 pub fn compose(
     directory: &Path,
-    read: &[&str],
+    read: &str,
+    graph: &Graph,
     progress: &Progress,
-) -> Result<Vec<&'static str>, CompileError> {
-    let copies: String = Stage::all().map(Stage::copy_of_transition).collect();
-    let script = format!(
-        "read_verilog -sv {}\n\
-         hierarchy -top nodes\n\
-         proc\n\
-         flatten\n\
-         opt_clean\n\
-         rename -enumerate -pattern {REGISTER_PREFIX}% t:$dff\n\
-         expose -evert -sep _ t:$dff\n\
-         select -assert-none t:$*ff* t:$*latch* t:$mem*\n\
-         rename nodes transition\n\
-         select x:* a:init a:within_tick\n\
-         write_json -selected {NETLIST}\n\
-         select -clear\n\
-         {copies}\
-         delete transition\n\
-         write_verilog -noattr {STEPS}\n",
-        read.join(" ")
-    );
-    fs::write(directory.join(SCRIPT), script)
-        .context("could not write the script that composes the tick")
+) -> Result<(), CompileError> {
+    let artifacts = directory.join("templates");
+    fs::create_dir(&artifacts)
+        .context("creating template directory")
         .map_err(CompileError::Failed)?;
-    let mut yosys = Command::new("yosys");
-    yosys.current_dir(directory).args(["-q", "-s", SCRIPT]);
+    let mut script = String::new();
+    for (id, variant) in graph.variants.iter().enumerate() {
+        let module = variant.module;
+        let mut parameters = String::new();
+        for (name, value) in &variant.parameters {
+            write!(parameters, " -chparam {name} {value}").unwrap();
+        }
+        // Restoring deferred Verilog modules in Yosys can lose their within_tick attributes.
+        writeln!(
+            script,
+            "design -reset
+read_verilog -sv {read}
+hierarchy -top {module}{parameters}
+proc
+flatten
+opt_clean
+rename -enumerate -pattern q% t:$dff
+expose -evert -sep _ t:$dff
+select -assert-none t:$*ff* t:$*latch* t:$mem*
+rename {module} transition{id}
+write_json templates/transition{id}.json
+setattr -unset init w:*
+write_rtlil templates/transition{id}.il"
+        )
+        .unwrap();
+    }
+    yosys(directory, "variants", &script, progress)?;
+    let transitions = (0..graph.variants.len())
+        .map(|id| Module::read(&artifacts, &format!("transition{id}")))
+        .collect::<anyhow::Result<Vec<_>>>()
+        .map_err(CompileError::Failed)?;
+    let mut ports = Vec::new();
+    script.clear();
+    for (id, shape) in graph.shapes.iter().enumerate() {
+        let variant = shape.variant;
+        let template = Template::build(id, shape, &transitions[variant])
+            .with_context(|| format!("building tick template {id}"))
+            .map_err(CompileError::Failed)?;
+        fs::write(artifacts.join(format!("cell{id}.sv")), template.rtl)
+            .context("writing tick template")
+            .map_err(CompileError::Failed)?;
+        ports.push(template.inputs);
+        writeln!(
+            script,
+            "design -reset
+read_rtlil templates/transition{variant}.il
+read_verilog -sv templates/cell{id}.sv
+hierarchy -top cell{id}
+proc
+flatten
+opt -full
+techmap
+opt -full
+abc -g simple
+opt -full
+dffunmap -srst-only
+opt_clean -purge
+write_json templates/cell{id}.json"
+        )
+        .unwrap();
+    }
+    yosys(directory, "ticks", &script, progress)?;
+    let emit = || -> anyhow::Result<()> {
+        let mut out = BufWriter::new(File::create(directory.join(FILE))?);
+        let mut interfaces = Vec::new();
+        for (id, (shape, inputs)) in graph.shapes.iter().zip(ports).enumerate() {
+            let module = Module::read(&artifacts, &format!("cell{id}"))?;
+            let (rtl, interface) = gates::emit(id, shape, inputs, &module)
+                .with_context(|| format!("emitting tick template {id}"))?;
+            out.write_all(rtl.as_bytes())?;
+            interfaces.push(interface);
+        }
+        wiring::emit(&mut out, graph, &interfaces)?;
+        Ok(out.flush()?)
+    };
+    emit()
+        .context("writing composed tick")
+        .map_err(CompileError::Failed)
+}
+
+fn yosys(
+    directory: &Path,
+    stage: &str,
+    script: &str,
+    progress: &Progress,
+) -> Result<(), CompileError> {
+    let name = format!("templates/{stage}.ys");
+    fs::write(directory.join(&name), script)
+        .context("writing Yosys script")
+        .map_err(CompileError::Failed)?;
+    let mut cmd = Command::new("yosys");
+    cmd.current_dir(directory).args(["-q", "-s", &name]);
     process::run(
-        &mut yosys,
-        &directory.join("transitions.log"),
+        &mut cmd,
+        &directory.join(format!("templates/{stage}.log")),
         None,
         progress,
     )?;
-    write_tick(directory)
-        .context("could not compose the tick from what Yosys wrote")
-        .map_err(CompileError::Failed)?;
-    Ok(vec![STEPS, TICK])
-}
-
-fn write_tick(directory: &Path) -> anyhow::Result<()> {
-    let netlist = fs::read_to_string(directory.join(NETLIST))?;
-    let netlist: Netlist = serde_json::from_str(&netlist)?;
-    let transition = netlist.modules.get("transition");
-    let transition = transition.context("the netlist has no module transition")?;
-    Ok(fs::write(directory.join(TICK), tick_module(transition)?)?)
-}
-
-fn tick_module(transition: &Transition) -> anyhow::Result<String> {
-    let registers = registers(transition)?;
-    let register_ports: HashSet<String> = registers
-        .iter()
-        .flat_map(|Register { name, .. }| ["Q", "D", "CLK"].map(|pin| format!("{name}_{pin}")))
-        .collect();
-    let is_host =
-        |port: &str| !["clock", "firing"].contains(&port) && !register_ports.contains(port);
-    let host: Vec<(&str, &Port)> = transition
-        .ports
-        .iter()
-        .filter(|(port, _)| is_host(port))
-        .map(|(name, port)| (name.as_str(), port))
-        .collect();
-
-    let host_ports = host.iter().map(|(name, Port { direction, bits })| {
-        let direction = match direction {
-            Direction::Input => "input",
-            Direction::Output => "output",
-        };
-        format!(",\n    {direction} logic [{}:0] {name}", bits.len() - 1)
-    });
-    let host_ports: String = host_ports.collect();
-    let mut tick =
-        format!("module tick (\n    input logic clock,\n    input logic run{host_ports}\n);\n");
-    for Register {
-        name,
-        width,
-        initial,
-        is_within_tick,
-    } in &registers
-    {
-        let range = format!("[{}:0]", width - 1);
-        let after = |stage: Stage| format!("{name}_{}", stage.name());
-        let ticked = after(Stage::LAST_PRIORITY);
-        let between_ticks = after(Stage::BetweenTicks);
-        let next = format!("run ? {ticked} : {between_ticks}");
-        let results: Vec<_> = Stage::all().map(after).collect();
-        let results = results.join(", ");
-        tick += &format!("    logic {range} {results};\n");
-        tick += &match is_within_tick {
-            true => format!(
-                "    wire {range} {name} = {width}'b{initial};\n\
-                 `ifndef SYNTHESIS\n    \
-                 always_ff @(posedge clock) assert (({next}) == {name});\n\
-                 `endif\n"
-            ),
-            false => format!(
-                "    logic {range} {name} = {width}'b{initial};\n    \
-                 always_ff @(posedge clock) {name} <= {next};\n"
-            ),
-        };
-    }
-    for stage in Stage::all() {
-        tick += &stage.instance(&host, &registers);
-    }
-    Ok(tick + "endmodule\n")
-}
-
-impl Stage {
-    const LAST_PRIORITY: Stage = Stage::Priority(TickPriority::ALL[TickPriority::ALL.len() - 1]);
-
-    fn all() -> impl Iterator<Item = Stage> {
-        let priorities = TickPriority::ALL.into_iter().map(Stage::Priority);
-        [Stage::BetweenTicks].into_iter().chain(priorities)
-    }
-
-    fn name(self) -> String {
-        match self {
-            Stage::BetweenTicks => "between_ticks".to_owned(),
-            Stage::Priority(priority) => priority.to_string(),
-        }
-    }
-
-    fn stage_before(self) -> Option<Stage> {
-        let Stage::Priority(priority) = self else {
-            return None;
-        };
-        let before = (priority as usize).checked_sub(1)?;
-        Some(Stage::Priority(TickPriority::ALL[before]))
-    }
-
-    fn copy_of_transition(self) -> String {
-        let stage = self.name();
-        let ports = match self {
-            Stage::BetweenTicks => format!("delete -port clock firing n:{REGISTER_PREFIX}*_CLK"),
-            Stage::Priority(priority) => format!(
-                "delete -port x:* n:{REGISTER_PREFIX}*_Q %d n:{REGISTER_PREFIX}*_D %d\n\
-                 connect -set firing {}'d{}",
-                TickPriority::ALL.len(),
-                1 << priority as usize
-            ),
-        };
-        format!(
-            "copy transition step_{stage}\n\
-             cd step_{stage}\n\
-             {ports}\n\
-             setundef -undriven -zero\n\
-             opt -fast\n\
-             opt_clean -purge\n\
-             cd\n"
-        )
-    }
-
-    fn instance(self, host: &[(&str, &Port)], registers: &[Register]) -> String {
-        let stage = self.name();
-        let host = match self {
-            Stage::BetweenTicks => host,
-            Stage::Priority(_) => &[],
-        };
-        let host = host.iter().map(|(name, _)| format!(".{name}({name})"));
-        let registers = registers.iter().map(|Register { name, .. }| {
-            let before = match self.stage_before() {
-                Some(stage_before) => format!("{name}_{}", stage_before.name()),
-                None => (*name).to_owned(),
-            };
-            format!(".{name}_Q({before}), .{name}_D({name}_{stage})")
-        });
-        let ports: Vec<_> = host.chain(registers).collect();
-        let ports = ports.join(",\n        ");
-        format!("    step_{stage} {stage} (\n        {ports}\n    );\n")
-    }
-}
-
-fn registers(transition: &Transition) -> anyhow::Result<Vec<Register<'_>>> {
-    let mut initial = HashMap::new();
-    let mut within_tick = HashSet::new();
-    for Net { bits, attributes } in transition.netnames.values() {
-        if let Some(digits) = &attributes.init {
-            let digits = bits.iter().zip(digits.chars().rev());
-            initial.extend(digits.filter(|(_, digit)| ['0', '1'].contains(digit)));
-        }
-        let is_within_tick = |value: &String| value.contains('1');
-        if attributes.within_tick.as_ref().is_some_and(is_within_tick) {
-            within_tick.extend(bits);
-        }
-    }
-    let inputs = transition.ports.iter();
-    let inputs = inputs.filter_map(|(port, Port { direction, bits })| {
-        let name = port.strip_suffix("_Q")?;
-        let is_register = name.starts_with(REGISTER_PREFIX) && *direction == Direction::Input;
-        is_register.then_some((name, bits))
-    });
-    let registers = inputs.map(|(name, bits)| {
-        let next = transition.ports.get(&format!("{name}_D"));
-        ensure!(
-            next.is_some_and(|next| next.bits.len() == bits.len()),
-            "{name} has no next value as wide as itself"
-        );
-        let digits: Option<String> = bits.iter().rev().map(|bit| initial.get(bit)).collect();
-        Ok(Register {
-            name,
-            width: bits.len(),
-            initial: digits.with_context(|| format!("{name} has no initial value"))?,
-            is_within_tick: bits.iter().all(|bit| within_tick.contains(bit)),
-        })
-    });
-    registers.collect()
+    Ok(())
 }

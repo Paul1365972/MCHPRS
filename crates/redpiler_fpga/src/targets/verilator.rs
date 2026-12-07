@@ -12,10 +12,9 @@ const OUTPUT: &str = "verilated";
 const EXECUTABLE: &str = "simulation";
 const SIMULATED_CLOCK_HERTZ: f64 = 100e6;
 
-const SOURCES: [SourceFile; 3] = [
+const SOURCES: [SourceFile; 2] = [
     source!("link/bytes.sv"),
     source!("targets/verilator/top.sv"),
-    source!("targets/verilator/transitions.vlt"),
 ];
 
 pub struct Verilator;
@@ -46,17 +45,14 @@ impl Target for Verilator {
             .map_err(CompileError::Failed)?;
 
         progress.start("Composing tick")?;
-        build.compose_tick(progress)?;
+        let build_id = build.compose_tick(progress)?;
 
         progress.start("Building simulation")?;
         let directory = build.directory();
-        // Yosys emits the entire state vector on one line of transitions.v.
-        let token_limit = i32::MAX.to_string();
         let mut verilator = Command::new("verilator");
         verilator
             .current_dir(directory)
             .args(["--binary", "-j", "0", "--assert", "-Wno-PROCASSINIT"])
-            .args(["--preproc-token-limit", &token_limit])
             .args(["--top-module", "top", "-Mdir", OUTPUT, "-o", EXECUTABLE])
             .args(build.files());
         process::run(
@@ -71,6 +67,7 @@ impl Target for Verilator {
             .context("could not start simulation")
             .map_err(CompileError::Failed)?;
         Ok(Session {
+            build_id,
             link: Box::new(link),
             clock_hertz: SIMULATED_CLOCK_HERTZ,
             clock_pace: ClockPace::Simulated,

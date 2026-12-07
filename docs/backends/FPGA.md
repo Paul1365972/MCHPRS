@@ -31,7 +31,10 @@ The same as [`phase`](Phase.md#scheduling-semantics): after every redstone tick 
 
 A redstone tick takes one clock cycle, at the fastest clock the routed circuit allows.
 The nodes are written to run one tick priority per clock cycle.
-Yosys turns each of their flip-flops into an input and an output, which leaves what one clock cycle does to the state, and the build chains one copy of that per priority.
+Yosys exposes the current and next values of each flip-flop once per node module and parameter set.
+The build chains these transitions in priority order, optimizes a whole tick for each distinct node shape, and connects an instance of that template for each node.
+A node's *shape* is its module with its parameters, its exposed registers, its firing ports and the encodings of its inputs. Nodes of one shape share a template.
+A prioritized repeater with a delay of 1 is *pulse-free* if the compiler proves that it never has to end a pulse on its own. Its tick then copies its rear input, unless it is locked.
 The board runs its ticks by itself: at a rate, without a limit, or for a number of ticks.
 At a rate, a tick whose time comes while the board is busy starts late, and the board does not catch up.
 Inputs and reads take effect between two ticks.

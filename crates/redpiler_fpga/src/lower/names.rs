@@ -1,7 +1,7 @@
 use crate::build_files::{source, SourceFile};
 use strum::{Display, VariantArray};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, VariantArray)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, Display, VariantArray)]
 #[strum(serialize_all = "snake_case")]
 pub enum NodeModule {
     BinaryInput,
@@ -43,7 +43,7 @@ impl NodeModule {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, Display)]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 pub enum Parameter {
     Powered,
@@ -54,14 +54,13 @@ pub enum Parameter {
     Delay,
     PendingDelay,
     Pulsing,
-    Index,
     Subtract,
     FarValid,
     Far,
     Fires,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, Display)]
 #[strum(serialize_all = "snake_case")]
 pub enum FiringPort {
     Firing,

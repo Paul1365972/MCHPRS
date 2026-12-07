@@ -3,7 +3,6 @@ use crate::link::Link;
 use crate::protocol::{Contents, Header, Mode, Request, HEADER_WORDS};
 use crate::running;
 use crate::targets::{ClockPace, Session};
-use crate::verilog::Design;
 use anyhow::{bail, ensure, Context};
 use mchprs_redpiler::circuit::{Circuit, InputKinds, NodeId};
 use mchprs_redpiler::graph::NodeState;
@@ -43,14 +42,14 @@ impl FpgaEngine {
         session: Session,
         keep_alive: Option<TempDir>,
         circuit: &Circuit,
-        design: &Design,
+        layout: StateLayout,
     ) -> Result<FpgaEngine, SimulationError> {
         let initial = circuit.initial();
         let mut engine = FpgaEngine {
             link: session.link,
             _keep_alive: keep_alive,
-            build_id: design.build_id,
-            layout: design.layout.clone(),
+            build_id: session.build_id,
+            layout,
             input_kinds: circuit.input_kinds(),
             observed: circuit
                 .ids()
