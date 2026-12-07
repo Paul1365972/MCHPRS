@@ -2,16 +2,23 @@ use std::fmt;
 use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+const READ_WORDS: usize = 256;
+
 pub trait Link: fmt::Debug + Send {
-    fn exchange(&mut self, request: u64, reply: &mut [u32]) -> io::Result<()>;
+    fn send(&mut self, request: u64) -> io::Result<()>;
+
+    fn receive(&mut self, words: &mut [u32]) -> io::Result<()>;
 }
 
-pub fn read_reply(reader: &mut impl Read, reply: &mut [u32]) -> io::Result<()> {
-    let mut bytes = vec![0u8; reply.len() * 4];
-    reader.read_exact(&mut bytes)?;
-    let (chunks, _) = bytes.as_chunks::<4>();
-    for (word, &chunk) in reply.iter_mut().zip(chunks) {
-        *word = u32::from_le_bytes(chunk);
+pub fn read_words(reader: &mut impl Read, words: &mut [u32]) -> io::Result<()> {
+    let mut bytes = [0u8; 4 * READ_WORDS];
+    for words in words.chunks_mut(READ_WORDS) {
+        let bytes = &mut bytes[..4 * words.len()];
+        reader.read_exact(bytes)?;
+        let (word_bytes, _) = bytes.as_chunks::<4>();
+        for (word, &word_bytes) in words.iter_mut().zip(word_bytes) {
+            *word = u32::from_le_bytes(word_bytes);
+        }
     }
     Ok(())
 }
@@ -38,10 +45,13 @@ impl ProcessLink {
 }
 
 impl Link for ProcessLink {
-    fn exchange(&mut self, request: u64, reply: &mut [u32]) -> io::Result<()> {
+    fn send(&mut self, request: u64) -> io::Result<()> {
         self.requests.write_all(&request.to_le_bytes())?;
-        self.requests.flush()?;
-        read_reply(&mut self.answers, reply)
+        self.requests.flush()
+    }
+
+    fn receive(&mut self, words: &mut [u32]) -> io::Result<()> {
+        read_words(&mut self.answers, words)
     }
 }
 

@@ -1,10 +1,12 @@
-use anyhow::{ensure, Context};
+use anyhow::ensure;
 use mchprs_redstone::input::Input;
 
 // Wider counters lengthen the carry chain on BatPU-1; 40 bits is ~1.1e12 ticks per run.
 pub const COUNT_BITS: u32 = 40;
 pub const MAX_COUNT: u64 = (1 << COUNT_BITS) - 1;
 pub const HEADER_WORDS: usize = 3;
+// sequencer.sv counts a period down from its start to 0 and restarts it in the clock after.
+const PERIOD_RESTART_CLOCKS: u64 = 2;
 
 const OPCODE_SHIFT: u32 = 0;
 const CONTENTS_SHIFT: u32 = 2;
@@ -20,7 +22,7 @@ enum Opcode {
     Read = 0,
     Run = 1,
     ApplyInput = 2,
-    Shell = 3,
+    Target = 3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,14 +63,17 @@ pub enum Mode {
 pub enum Request {
     Read(Contents),
     Run(Mode),
-    ApplyInput { node: u32, input: Input },
+    ApplyInput {
+        node: u32,
+        input: Input,
+        contents: Contents,
+    },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Readout {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Header {
     pub build_id: u32,
     pub ticks: u64,
-    pub state: Vec<u32>,
 }
 
 impl Mode {
@@ -81,9 +86,9 @@ impl Mode {
     }
 }
 
-pub fn encode_shell(argument: u64) -> u64 {
+pub fn encode_target(argument: u64) -> u64 {
     pack(
-        Opcode::Shell,
+        Opcode::Target,
         Contents::None,
         ModeKind::Paused,
         InputKind::Set,
@@ -95,9 +100,8 @@ pub fn encode_shell(argument: u64) -> u64 {
 impl Request {
     pub fn contents(self) -> Contents {
         match self {
-            Request::Read(contents) => contents,
+            Request::Read(contents) | Request::ApplyInput { contents, .. } => contents,
             Request::Run(_) => Contents::None,
-            Request::ApplyInput { .. } => Contents::Shown,
         }
     }
 
@@ -117,12 +121,17 @@ impl Request {
                     Mode::Paused => (ModeKind::Paused, 0),
                     Mode::Unlimited => (ModeKind::Unlimited, 0),
                     Mode::Counted { ticks } => (ModeKind::Counted, ticks),
-                    Mode::Periodic { clocks_per_tick } => (ModeKind::Periodic, clocks_per_tick),
+                    Mode::Periodic {
+                        clocks_per_tick: ..=1,
+                    } => (ModeKind::Unlimited, 0),
+                    Mode::Periodic { clocks_per_tick } => {
+                        (ModeKind::Periodic, clocks_per_tick - PERIOD_RESTART_CLOCKS)
+                    }
                 };
                 assert!(count <= MAX_COUNT, "{self:?} exceeds COUNT_BITS");
                 pack(Opcode::Run, contents, kind, InputKind::Set, 0, count)
             }
-            Request::ApplyInput { node, input } => {
+            Request::ApplyInput { node, input, .. } => {
                 let (kind, value) = match input {
                     Input::Set(strength) => (InputKind::Set, strength.get()),
                     Input::Toggle => (InputKind::Toggle, 0),
@@ -162,17 +171,12 @@ fn pack(
         | argument << ARGUMENT_SHIFT
 }
 
-impl Readout {
-    pub fn decode(words: &[u32]) -> anyhow::Result<Readout> {
-        let (&[build_id, ticks_lo, ticks_hi], state) = words
-            .split_first_chunk::<HEADER_WORDS>()
-            .context("reply is shorter than the header")?;
-        let ticks = u64::from(ticks_lo) | (u64::from(ticks_hi) << 32);
-        Ok(Readout {
+impl Header {
+    pub fn decode([build_id, ticks_low, ticks_high]: [u32; HEADER_WORDS]) -> Header {
+        Header {
             build_id,
-            ticks,
-            state: state.to_vec(),
-        })
+            ticks: u64::from(ticks_low) | u64::from(ticks_high) << 32,
+        }
     }
 }
 
@@ -186,7 +190,7 @@ pub fn package_definitions() -> String {
              OP_READ = 2'd{op_read},\n        \
              OP_RUN = 2'd{op_run},\n        \
              OP_APPLY_INPUT = 2'd{op_apply_input},\n        \
-             OP_SHELL = 2'd{op_shell}\n    \
+             OP_TARGET = 2'd{op_target}\n    \
          }} opcode_t;\n\
          \n    \
          typedef enum logic [1:0] {{\n        \
@@ -225,7 +229,7 @@ pub fn package_definitions() -> String {
         op_read = Opcode::Read as u8,
         op_run = Opcode::Run as u8,
         op_apply_input = Opcode::ApplyInput as u8,
-        op_shell = Opcode::Shell as u8,
+        op_target = Opcode::Target as u8,
         c_none = Contents::None as u8,
         c_shown = Contents::Shown as u8,
         c_all = Contents::All as u8,

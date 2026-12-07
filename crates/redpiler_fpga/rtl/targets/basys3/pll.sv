@@ -86,10 +86,14 @@ module pll #(
         den <= 0;
 
         unique case (step)
-            IDLE: if (request_valid && reset) begin
-                payload <= request_payload;
-                reg_idx <= 0;
-                step <= READ_REQ;
+            IDLE: if (request_valid) begin
+                if (reset) begin
+                    payload <= request_payload;
+                    reg_idx <= 0;
+                    step <= READ_REQ;
+                end else begin
+                    step <= WAIT_LOCK;
+                end
             end
             READ_REQ: begin
                 daddr <= cur_addr;

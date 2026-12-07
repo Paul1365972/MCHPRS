@@ -23,9 +23,8 @@ const PORT: Flag = Flag::valued(
 
 const BOARD_PACKAGE: &str = "board_pkg.sv";
 
-const SOURCES: [SourceFile; 7] = [
+const SOURCES: [SourceFile; 6] = [
     source!("link/bytes.sv"),
-    source!("link/crossing.sv"),
     source!("targets/basys3/uart_rx.sv"),
     source!("targets/basys3/uart_tx.sv"),
     source!("targets/basys3/pll.sv"),
@@ -197,7 +196,8 @@ fn configure_clock(
     expected_build_id: u32,
 ) -> anyhow::Result<()> {
     let mut reply = [0u32; 1];
-    link.exchange(protocol::encode_shell(setting.shell_argument()), &mut reply)
+    link.send(protocol::encode_target(setting.target_argument()))
+        .and_then(|()| link.receive(&mut reply))
         .context("the board did not lock its circuit clock")?;
     ensure!(
         reply[0] == expected_build_id,

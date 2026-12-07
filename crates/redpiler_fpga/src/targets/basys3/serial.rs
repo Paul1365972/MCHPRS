@@ -1,5 +1,5 @@
 use super::Board;
-use crate::link::{read_reply, Link};
+use crate::link::{read_words, Link};
 use serialport::{ClearBuffer, SerialPort, SerialPortType};
 use std::fmt;
 use std::fs;
@@ -75,7 +75,6 @@ pub fn find_port(board: &Board, given: Option<&Path>) -> Result<BoardPort, Board
 
 pub struct SerialLink {
     port: Box<dyn SerialPort>,
-    broken: bool,
 }
 
 impl SerialLink {
@@ -88,7 +87,6 @@ impl SerialLink {
         }
         Ok(SerialLink {
             port: Box::new(port),
-            broken: false,
         })
     }
 
@@ -107,21 +105,12 @@ impl fmt::Debug for SerialLink {
 }
 
 impl Link for SerialLink {
-    fn exchange(&mut self, request: u64, reply: &mut [u32]) -> io::Result<()> {
-        if self.broken {
-            return Err(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "serial link failed an earlier exchange",
-            ));
-        }
-        let result = self
-            .port
-            .write_all(&request.to_le_bytes())
-            .and_then(|()| read_reply(&mut self.port, reply));
-        if result.is_err() {
-            self.broken = true;
-        }
-        result
+    fn send(&mut self, request: u64) -> io::Result<()> {
+        self.port.write_all(&request.to_le_bytes())
+    }
+
+    fn receive(&mut self, words: &mut [u32]) -> io::Result<()> {
+        read_words(&mut self.port, words)
     }
 }
 

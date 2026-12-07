@@ -66,7 +66,7 @@ impl Pll {
 }
 
 impl PllSetting {
-    pub fn shell_argument(self) -> u64 {
+    pub fn target_argument(self) -> u64 {
         let (output_times, output_flags) = counter(self.output_divider);
         let (input_times, input_flags) = counter(self.input_divider);
         u64::from(output_times)

@@ -17,8 +17,6 @@ module top;
     logic [31:0] reply;
     logic reply_ready;
     logic paused;
-    logic [15:0] ticks_low;
-    wire unused = &{1'b0, ticks_low};
 
     int next_byte;
     int tx_bytes = 0;
@@ -44,15 +42,16 @@ module top;
     );
 
     circuit circuit (
-        .clock(clock),
+        .host_clock(clock),
         .request_valid(request_valid),
         .request(request),
         .request_ready(request_ready),
         .reply_valid(reply_valid),
         .reply(reply),
         .reply_ready(reply_ready),
-        .paused(paused),
-        .ticks_low(ticks_low)
+        .replied_ticks(),
+        .circuit_clock(clock),
+        .paused(paused)
     );
 
     always @(posedge clock) begin

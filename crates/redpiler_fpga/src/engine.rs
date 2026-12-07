@@ -1,10 +1,10 @@
-use crate::layout::StateLayout;
+use crate::layout::{ShownState, StateLayout};
 use crate::link::Link;
-use crate::protocol::{Contents, Mode, Readout, Request, HEADER_WORDS};
+use crate::protocol::{Contents, Header, Mode, Request, HEADER_WORDS};
 use crate::running;
 use crate::targets::{ClockPace, Session};
 use crate::verilog::Design;
-use anyhow::{anyhow, bail, ensure, Context};
+use anyhow::{bail, ensure, Context};
 use mchprs_redpiler::circuit::{Circuit, InputKinds, NodeId};
 use mchprs_redpiler::graph::NodeState;
 use mchprs_redpiler::nodes::{Changes, Snapshot};
@@ -34,6 +34,7 @@ pub struct FpgaEngine {
     clock_hertz: f64,
     clock_pace: ClockPace,
     ticks: u64,
+    state: Vec<u32>,
     broken: bool,
 }
 
@@ -61,27 +62,33 @@ impl FpgaEngine {
             clock_hertz: session.clock_hertz,
             clock_pace: session.clock_pace,
             ticks: 0,
+            state: Vec::new(),
             broken: false,
         };
-        let readout = engine.exchange(Request::Read(Contents::Shown))?;
+        let contents = match engine.layout.is_complete() {
+            true => Contents::All,
+            false => Contents::Shown,
+        };
+        engine.exchange(Request::Read(contents))?;
         ensure!(
-            readout.ticks == 0,
+            engine.ticks == 0,
             "the board is already at tick {} instead of 0; reprogram it before connecting",
-            readout.ticks
+            engine.ticks
         );
-        let shown = engine.layout.decode_shown(&readout.state)?;
+        let shown = engine.shown_state()?;
         let shows_initial_states = shown
             .states
             .iter()
             .all(|&(node, state)| state == engine.reported_states[node.index()]);
-        let holds_initial_state = match engine.read_snapshot()? {
-            Readback::Complete(mut snapshot) => {
+        let holds_initial_state = match contents {
+            Contents::All => {
+                let mut snapshot = engine.layout.decode_snapshot(&engine.state)?;
                 let mut expected_ticks = initial.pending_ticks;
                 snapshot.pending_ticks.sort();
                 expected_ticks.sort();
                 (snapshot.states, snapshot.pending_ticks) == (initial.states, expected_ticks)
             }
-            Readback::Incomplete => true,
+            Contents::Shown | Contents::None => true,
         };
         ensure!(
             shows_initial_states && holds_initial_state,
@@ -102,43 +109,72 @@ impl FpgaEngine {
     }
 
     pub fn set_mode(&mut self, mode: Mode) -> Result<(), SimulationError> {
-        let readout = self.exchange(Request::Run(mode))?;
-        self.ticks = readout.ticks;
-        Ok(())
+        self.exchange(Request::Run(mode))
     }
 
-    fn exchange(&mut self, request: Request) -> anyhow::Result<Readout> {
+    pub fn apply_input_and_record_shown(
+        &mut self,
+        node: NodeId,
+        input: Input,
+    ) -> Result<(), ApplyInputError> {
+        self.apply_input_reading(node, input, Contents::Shown)?;
+        Ok(self.record_shown()?)
+    }
+
+    fn apply_input_reading(
+        &mut self,
+        node: NodeId,
+        input: Input,
+        contents: Contents,
+    ) -> Result<(), ApplyInputError> {
+        self.input_kinds.accept(node, input)?;
+        let node = node.index() as u32;
+        Ok(self.exchange(Request::ApplyInput {
+            node,
+            input,
+            contents,
+        })?)
+    }
+
+    fn exchange(&mut self, request: Request) -> anyhow::Result<()> {
         ensure!(!self.broken, "the board link failed an earlier exchange");
-        let state_words = self.layout.words(request.contents());
-        let mut reply = vec![0u32; HEADER_WORDS + state_words];
-        let result = self
-            .link
-            .exchange(request.encode(), &mut reply)
-            .with_context(|| format!("the board did not answer {request:?}"))
-            .and_then(|()| Readout::decode(&reply))
-            .and_then(|readout| {
-                ensure!(
-                    readout.build_id == self.build_id,
-                    "the board holds build {:08x}, not {:08x}",
-                    readout.build_id,
-                    self.build_id
-                );
-                Ok(readout)
-            });
-        if result.is_err() {
-            self.broken = true;
-        }
+        let result = self.send_and_receive(request);
+        self.broken = result.is_err();
         result
     }
 
-    fn record_shown(&mut self, readout: &Readout) -> Result<(), SimulationError> {
-        self.ticks = readout.ticks;
+    fn send_and_receive(&mut self, request: Request) -> anyhow::Result<()> {
+        let unanswered = || format!("the board did not answer {request:?}");
+        self.link.send(request.encode()).with_context(unanswered)?;
+        let mut header = [0; HEADER_WORDS];
+        self.link.receive(&mut header).with_context(unanswered)?;
+        let header = Header::decode(header);
+        ensure!(
+            header.build_id == self.build_id,
+            "the board holds build {:08x}, not {:08x}",
+            header.build_id,
+            self.build_id
+        );
+        self.ticks = header.ticks;
+        let state_words = self.layout.words(request.contents());
+        self.state.resize(state_words, 0);
+        self.link.receive(&mut self.state).with_context(unanswered)
+    }
+
+    fn shown_state(&self) -> anyhow::Result<ShownState> {
         let words = self.layout.words(Contents::Shown);
-        let state = readout
-            .state
-            .get(..words)
-            .ok_or_else(|| anyhow!("the shown state is missing"))?;
-        let shown = self.layout.decode_shown(state)?;
+        let shown = self.state.get(..words);
+        self.layout
+            .decode_shown(shown.context("the shown state is missing")?)
+    }
+
+    fn read_shown(&mut self) -> Result<(), SimulationError> {
+        self.exchange(Request::Read(Contents::Shown))?;
+        self.record_shown()
+    }
+
+    fn record_shown(&mut self) -> Result<(), SimulationError> {
+        let shown = self.shown_state()?;
         for (node, state) in shown.states {
             let reported = &mut self.reported_states[node.index()];
             if self.observed[node.index()] && state != *reported {
@@ -166,9 +202,9 @@ impl FpgaEngine {
         if !self.layout.is_complete() {
             return Ok(Readback::Incomplete);
         }
-        let readout = self.exchange(Request::Read(Contents::All))?;
-        let snapshot = self.layout.decode_snapshot(&readout.state)?;
-        self.record_shown(&readout)?;
+        self.exchange(Request::Read(Contents::All))?;
+        let snapshot = self.layout.decode_snapshot(&self.state)?;
+        self.record_shown()?;
         Ok(Readback::Complete(snapshot))
     }
 
@@ -198,8 +234,7 @@ impl Simulation<NodeId> for FpgaEngine {
         let start = self.ticks;
         thread::sleep(self.run_time(ticks));
         while self.ticks.wrapping_sub(start) < ticks {
-            let readout = self.exchange(Request::Read(Contents::Shown))?;
-            self.record_shown(&readout)?;
+            self.exchange(Request::Read(Contents::None))?;
         }
         Ok(Ran { ticks, stop: None })
     }
@@ -225,12 +260,7 @@ impl Simulation<NodeId> for FpgaEngine {
     }
 
     fn apply_input(&mut self, node: NodeId, input: Input) -> Result<(), ApplyInputError> {
-        self.input_kinds.accept(node, input)?;
-        let readout = self.exchange(Request::ApplyInput {
-            node: node.index() as u32,
-            input,
-        })?;
-        Ok(self.record_shown(&readout)?)
+        self.apply_input_reading(node, input, Contents::None)
     }
 
     fn watch(&mut self, _: Watch<NodeId>) -> Result<(), SimulationError> {
@@ -251,8 +281,7 @@ impl Simulation<NodeId> for FpgaEngine {
             let notes = mem::take(&mut self.unobserved_notes);
             self.unreported.played_note_blocks.extend(notes);
         } else {
-            let readout = self.exchange(Request::Read(Contents::Shown))?;
-            self.record_shown(&readout)?;
+            self.read_shown()?;
         }
         changes.extend([self.take_changes()]);
         Ok(())
@@ -264,8 +293,10 @@ impl Simulation<NodeId> for FpgaEngine {
 
     fn stop(mut self: Box<Self>) -> Result<End<NodeId>, SimulationError> {
         let state = self.read_snapshot()?;
-        let mut changes = Changes::default();
-        self.show(ChangeScope::Observed, &mut changes)?;
+        if matches!(state, Readback::Incomplete) {
+            self.read_shown()?;
+        }
+        let changes = self.take_changes();
         Ok(End { changes, state })
     }
 

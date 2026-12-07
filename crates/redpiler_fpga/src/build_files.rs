@@ -27,7 +27,12 @@ pub(crate) use source;
 
 const PACKAGE: SourceFile = source!("pkg.sv");
 const TIMER: SourceFile = source!("nodes/timer.sv");
-const CORE: &[SourceFile] = &[source!("readback.sv"), source!("circuit.sv")];
+const CORE: &[SourceFile] = &[
+    source!("readback.sv"),
+    source!("control.sv"),
+    source!("sequencer.sv"),
+    source!("circuit.sv"),
+];
 const CIRCUIT_PACKAGE: &str = "circuit_pkg.sv";
 const NODES: &str = "nodes.sv";
 
