@@ -3,7 +3,7 @@ use super::report::{self, caught, illegal_trace, FailedCase, Failure};
 use super::rng::Rng;
 use super::scenario_generator::{label, moment};
 use super::{Cases, GivenCircuits};
-use crate::oracle::trace::{Sight, Tracer};
+use crate::oracle::trace::{TraceContents, Tracer};
 use crate::oracle::{Oracle, Verdict};
 use crate::setup::Setup;
 use crate::{Error, Outcome};
@@ -32,10 +32,10 @@ impl<'a> Playing<'a> {
         observed: &'a [NodeId],
     ) -> Result<Playing<'a>, Error> {
         let mut simulation = setup.build_circuit(circuit)?;
-        let sight = Sight::NodesAndPendingTicks;
+        let contents = TraceContents::NodesAndPendingTicks;
         Ok(Playing {
             name: setup.to_string(),
-            tracer: Tracer::new(&mut *simulation, circuit, observed, sight)?,
+            tracer: Tracer::new(&mut *simulation, circuit, observed, contents)?,
             simulation,
             reported_states: circuit.initial().states,
         })

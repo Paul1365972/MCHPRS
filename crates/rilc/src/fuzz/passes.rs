@@ -4,7 +4,7 @@ use super::rng::Rng;
 use super::scenario_generator::label;
 use super::{Cases, GivenCircuits};
 use crate::oracle::reference::ReferenceEngine;
-use crate::oracle::trace::{trace, Sight};
+use crate::oracle::trace::{trace, TraceContents};
 use crate::oracle::{Oracle, Step, Verdict};
 use crate::setup::Setup;
 use crate::{Error, Outcome};
@@ -95,7 +95,13 @@ fn check(case: &CircuitCase, list: &[Box<dyn Pass>]) -> Result<Verdict, Error> {
         });
     }
     let engine = &mut ReferenceEngine::new(&optimized);
-    let trace = trace(engine, &optimized, &showing, Sight::Nodes, &optimized_steps)?;
+    let trace = trace(
+        engine,
+        &optimized,
+        &showing,
+        TraceContents::Nodes,
+        &optimized_steps,
+    )?;
     let verdict = Oracle::new(circuit, &observed).check(&case.steps, &trace);
     let seen_by = "the circuit after the passes";
     verdict.map_err(|illegal| illegal_trace(circuit, &observed, &case.steps, seen_by, illegal))

@@ -22,10 +22,10 @@ pub struct View {
 }
 
 impl View {
-    pub(super) fn sight(&self) -> Sight {
+    pub(super) fn contents(&self) -> TraceContents {
         match self.pending_ticks {
-            None => Sight::Nodes,
-            Some(_) => Sight::NodesAndPendingTicks,
+            None => TraceContents::Nodes,
+            Some(_) => TraceContents::NodesAndPendingTicks,
         }
     }
 }
@@ -55,7 +55,7 @@ pub struct NodeView {
 
 /// Only a trace of the oracle's own circuit can hold the pending ticks
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sight {
+pub enum TraceContents {
     Nodes,
     NodesAndPendingTicks,
 }
@@ -78,7 +78,7 @@ impl PlayedNotes {
         &mut self,
         snapshot: Snapshot,
         observed: &[NodeId],
-        sight: Sight,
+        contents: TraceContents,
         tick_ended: bool,
     ) -> View {
         let nodes = observed
@@ -93,9 +93,11 @@ impl PlayedNotes {
         }
         View {
             nodes,
-            pending_ticks: match sight {
-                Sight::Nodes => None,
-                Sight::NodesAndPendingTicks => Some(PendingTicks::new(snapshot.pending_ticks)),
+            pending_ticks: match contents {
+                TraceContents::Nodes => None,
+                TraceContents::NodesAndPendingTicks => {
+                    Some(PendingTicks::new(snapshot.pending_ticks))
+                }
             },
         }
     }
@@ -111,7 +113,7 @@ pub enum TraceError {
 
 pub struct Tracer<'a> {
     observed: &'a [NodeId],
-    sight: Sight,
+    contents: TraceContents,
     played_notes: PlayedNotes,
     trace: Vec<Seen>,
 }
@@ -121,11 +123,11 @@ impl<'a> Tracer<'a> {
         simulation: &mut dyn Simulation<Nodes>,
         circuit: &Circuit,
         observed: &'a [NodeId],
-        sight: Sight,
+        contents: TraceContents,
     ) -> Result<Tracer<'a>, TraceError> {
         let mut tracer = Tracer {
             observed,
-            sight,
+            contents,
             played_notes: PlayedNotes::new(circuit),
             trace: Vec::new(),
         };
@@ -156,7 +158,7 @@ impl<'a> Tracer<'a> {
         };
         let view = self
             .played_notes
-            .take_view(snapshot, self.observed, self.sight, tick_ended);
+            .take_view(snapshot, self.observed, self.contents, tick_ended);
         let steps_played = self.trace.len();
         self.trace.push(Seen { steps_played, view });
         Ok(())
@@ -171,10 +173,10 @@ pub fn trace(
     simulation: &mut dyn Simulation<Nodes>,
     circuit: &Circuit,
     observed: &[NodeId],
-    sight: Sight,
+    contents: TraceContents,
     steps: &[Step],
 ) -> Result<Vec<Seen>, TraceError> {
-    let mut tracer = Tracer::new(simulation, circuit, observed, sight)?;
+    let mut tracer = Tracer::new(simulation, circuit, observed, contents)?;
     for &step in steps {
         tracer.play(simulation, step)?;
     }

@@ -26,7 +26,7 @@ use reference::{sorted, Batch, Delivery, Queues, ReferenceEngine};
 use rustc_hash::FxHashSet;
 use std::iter::{self, Peekable};
 use std::slice;
-use trace::{PlayedNotes, Seen, Sight, View};
+use trace::{PlayedNotes, Seen, TraceContents, View};
 
 const STATE_BUDGET: usize = 20_000;
 
@@ -86,10 +86,15 @@ impl Run {
         }
     }
 
-    fn take_view(&mut self, observed: &[NodeId], sight: Sight, tick_ended: bool) -> View {
+    fn take_view(
+        &mut self,
+        observed: &[NodeId],
+        contents: TraceContents,
+        tick_ended: bool,
+    ) -> View {
         let snapshot = self.engine.complete_snapshot();
         self.played_notes
-            .take_view(snapshot, observed, sight, tick_ended)
+            .take_view(snapshot, observed, contents, tick_ended)
     }
 }
 
@@ -156,7 +161,7 @@ impl<'a> Oracle<'a> {
         let mut matching = Vec::new();
         let mut legal = Vec::new();
         for mut run in runs {
-            let view = run.take_view(self.observed, seen.view.sight(), tick_ended);
+            let view = run.take_view(self.observed, seen.view.contents(), tick_ended);
             let runs_pending_as_seen = match &seen.view.pending_ticks {
                 Some(pending_ticks) => run.engine.run_pending_as(pending_ticks),
                 None => true,
