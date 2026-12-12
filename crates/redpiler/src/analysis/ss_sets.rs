@@ -6,7 +6,7 @@
 use crate::behavior::{AcceptedInput, InputStrengths, Outcome, Pending};
 use crate::graph::{Graph, LinkKind, Node, NodeIdx, NodeKind};
 use crate::wiring::{IncomingLink, Wiring};
-use itertools::iproduct;
+use itertools::{iproduct, Itertools};
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redstone::input::Input;
 
@@ -59,6 +59,10 @@ impl SSSet {
 
     fn strengths(self) -> impl Iterator<Item = SignalStrength> {
         SignalStrength::all().filter(move |power| self.contains(power.get()))
+    }
+
+    pub fn two_strengths(self) -> Option<[SignalStrength; 2]> {
+        self.strengths().collect_array()
     }
 
     fn with(self, power: SignalStrength) -> SSSet {

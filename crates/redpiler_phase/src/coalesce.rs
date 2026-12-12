@@ -1,5 +1,5 @@
 use mchprs_blocks::signal_strength::SignalStrength;
-use mchprs_redpiler::analysis::ss_sets::{self, ss_sets, SSSet};
+use mchprs_redpiler::analysis::ss_sets::{ss_sets, SSSets};
 use mchprs_redpiler::behavior::InputStrengths;
 use mchprs_redpiler::circuit::{inputs_in, is_stale};
 use mchprs_redpiler::graph::{Direction, Graph, NodeIdx, NodeKind, NodeState};
@@ -30,16 +30,63 @@ impl Pass for Coalesce {
 
 fn merge_all(graph: &mut Graph, classes: Vec<Vec<NodeIdx>>) {
     for members in classes {
-        if let Some(&class) = members.first() {
-            merge(graph, class, &members);
+        merge(graph, members[0], &members);
+    }
+}
+
+fn equivalence_classes(graph: &Graph) -> Vec<Vec<NodeIdx>> {
+    let mut class_of = vec![0; graph.node_bound()];
+    let mut sizes = vec![0];
+    let mut candidates = Vec::new();
+    for node in graph.node_indices() {
+        if graph[node].is_input() {
+            class_of[node.index()] = sizes.len();
+            sizes.push(1);
+        } else {
+            sizes[0] += 1;
+            candidates.push(node);
         }
     }
+    while !candidates.is_empty() {
+        candidates.sort_unstable();
+        candidates.dedup();
+        let mut parts: FxHashMap<_, Vec<NodeIdx>> = FxHashMap::default();
+        for node in candidates.drain(..) {
+            let class = class_of[node.index()];
+            sizes[class] -= 1;
+            let pending_tick = graph[node].pending_tick.map(|queued| queued.tick);
+            let signature = Signature::of(graph, node, &class_of);
+            parts
+                .entry((class, pending_tick, signature))
+                .or_default()
+                .push(node);
+        }
+        let mut largest_parts_first: Vec<_> = parts.into_iter().collect();
+        largest_parts_first.sort_by_key(|(_, part)| Reverse(part.len()));
+        for ((class, ..), part) in largest_parts_first {
+            if sizes[class] == 0 {
+                sizes[class] = part.len();
+                continue;
+            }
+            for &node in &part {
+                class_of[node.index()] = sizes.len();
+                candidates.extend(graph.neighbors(node, Direction::Outgoing));
+            }
+            sizes.push(part.len());
+        }
+    }
+    let mut classes = vec![Vec::new(); sizes.len()];
+    for node in graph.node_indices() {
+        classes[class_of[node.index()]].push(node);
+    }
+    classes.retain(|members| members.len() > 1);
+    classes
 }
 
 #[derive(PartialEq, Eq, Hash)]
 struct SingleSourceComparator {
     source: NodeIdx,
-    outputs_at_min_max: [SignalStrength; 2],
+    outputs: [SignalStrength; 2],
     prioritized: bool,
     state: NodeState,
     pending_tick: Option<PendingTick>,
@@ -51,8 +98,8 @@ fn equivalent_comparators(graph: &Graph) -> Vec<Vec<NodeIdx>> {
     let sets = ss_sets(graph);
     let mut classes: FxHashMap<SingleSourceComparator, Vec<NodeIdx>> = FxHashMap::default();
     for idx in graph.node_indices() {
-        if let Some(key) = SingleSourceComparator::of(graph, &sets, idx) {
-            classes.entry(key).or_default().push(idx);
+        if let Some(comparator) = SingleSourceComparator::of(graph, &sets, idx) {
+            classes.entry(comparator).or_default().push(idx);
         }
     }
     classes
@@ -62,7 +109,7 @@ fn equivalent_comparators(graph: &Graph) -> Vec<Vec<NodeIdx>> {
 }
 
 impl SingleSourceComparator {
-    fn of(graph: &Graph, sets: &ss_sets::SSSets, idx: NodeIdx) -> Option<Self> {
+    fn of(graph: &Graph, sets: &SSSets, idx: NodeIdx) -> Option<Self> {
         let node = &graph[idx];
         let NodeKind::Comparator { prioritized, .. } = node.kind else {
             return None;
@@ -84,17 +131,11 @@ impl SingleSourceComparator {
         if changing.any(|other| other != source) {
             return None;
         }
-        let strengths = sets.of(source);
-        let ends = [strengths.min(), strengths.max()];
-        if strengths != SSSet::singleton(ends[0]).union(SSSet::singleton(ends[1])) {
-            return None;
-        }
-        let outputs_at_min_max = ends.map(|end| {
-            let end = SignalStrength::try_from(end).expect("a strength set holds strengths");
+        let outputs = sets.of(source).two_strengths()?.map(|strength| {
             let mut inputs = InputStrengths::default();
             for edge in &links {
                 let power = match edge.source() == source {
-                    true => end,
+                    true => strength,
                     false => graph[edge.source()].state.power,
                 };
                 inputs.raise(
@@ -106,7 +147,7 @@ impl SingleSourceComparator {
         });
         Some(Self {
             source,
-            outputs_at_min_max,
+            outputs,
             prioritized,
             state: node.state,
             pending_tick: node.pending_tick.map(|queued| queued.tick),
@@ -114,70 +155,4 @@ impl SingleSourceComparator {
             observed: node.observed,
         })
     }
-}
-
-#[derive(PartialEq, Eq, Hash)]
-struct Likeness {
-    signature: Signature<usize>,
-    pending_tick: Option<PendingTick>,
-    input: Option<NodeIdx>,
-}
-
-impl Likeness {
-    fn of(graph: &Graph, idx: NodeIdx, class_of: &[usize]) -> Likeness {
-        let node = &graph[idx];
-        Likeness {
-            signature: Signature::of(graph, idx, class_of),
-            pending_tick: node.pending_tick.map(|queued| queued.tick),
-            input: node.is_input().then_some(idx),
-        }
-    }
-}
-
-struct Class {
-    count: usize,
-    likeness: Option<Likeness>,
-}
-
-fn equivalence_classes(graph: &Graph) -> Vec<Vec<NodeIdx>> {
-    let mut class_of = vec![0; graph.node_bound()];
-    let mut classes = vec![Class {
-        count: graph.node_count(),
-        likeness: None,
-    }];
-    let mut candidates: Vec<NodeIdx> = graph.node_indices().collect();
-    while !candidates.is_empty() {
-        candidates.sort_unstable();
-        candidates.dedup();
-        let mut parts: FxHashMap<(usize, Likeness), Vec<NodeIdx>> = FxHashMap::default();
-        for node in candidates.drain(..) {
-            let class = class_of[node.index()];
-            classes[class].count -= 1;
-            let likeness = Likeness::of(graph, node, &class_of);
-            parts.entry((class, likeness)).or_default().push(node);
-        }
-        let mut largest_parts_first: Vec<_> = parts.into_iter().collect();
-        largest_parts_first.sort_by_key(|(_, part)| Reverse(part.len()));
-        for ((class, likeness), part) in largest_parts_first {
-            let existing = &mut classes[class];
-            if existing.count == 0 || existing.likeness.as_ref() == Some(&likeness) {
-                existing.count += part.len();
-                existing.likeness = Some(likeness);
-                continue;
-            }
-            for &node in &part {
-                class_of[node.index()] = classes.len();
-                candidates.extend(graph.neighbors(node, Direction::Outgoing));
-            }
-            classes.push(Class {
-                count: part.len(),
-                likeness: Some(likeness),
-            });
-        }
-    }
-    let mut members = vec![Vec::new(); classes.len()];
-    for node in graph.node_indices() {
-        members[class_of[node.index()]].push(node);
-    }
-    members
 }

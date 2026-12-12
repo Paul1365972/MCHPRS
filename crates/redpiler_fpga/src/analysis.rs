@@ -68,13 +68,6 @@ impl CircuitAnalysis {
         self.strengths[node.index()]
     }
 
-    pub fn two_strengths(&self, node: NodeId) -> Option<(SignalStrength, SignalStrength)> {
-        match strengths_of(self.strengths(node)).as_slice() {
-            &[low, high] => Some((low, high)),
-            _ => None,
-        }
-    }
-
     pub fn is_pulse_free(&self, repeater: NodeId) -> bool {
         self.pulse_free[repeater.index()]
     }

@@ -282,8 +282,8 @@ fn instance(
             far_input,
             prioritized,
         } => {
-            let comparator = match analysis.two_strengths(id) {
-                Some((low, high)) => {
+            let comparator = match analysis.strengths(id).two_strengths() {
+                Some([low, high]) => {
                     Instance::new(NodeModule::ComparatorOneBit, OneBitStrength { low, high })
                 }
                 None => Instance::new(NodeModule::Comparator, Strength),

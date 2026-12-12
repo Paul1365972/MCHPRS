@@ -1,4 +1,4 @@
-// CircuitAnalysis::two_strengths guarantees that the output has only two possible strengths.
+// SSSet::two_strengths guarantees that the output has only two possible strengths.
 module comparator_one_bit #(
     parameter int DELAY,
     parameter logic SUBTRACT,
