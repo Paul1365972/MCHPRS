@@ -23,7 +23,7 @@ use tracing::warn;
 pub enum PlotSimulation {
     World(Schedule),
     Compiling(Compiling),
-    Compiled(Compiled),
+    Compiled(CompiledPlot),
 }
 
 impl PlotSimulation {
@@ -85,7 +85,7 @@ pub struct Compiling {
     started: Instant,
 }
 
-pub struct Compiled {
+pub struct CompiledPlot {
     setup: Setup,
     layout: Layout,
     simulation: Box<dyn Running<Blocks>>,
@@ -98,7 +98,7 @@ pub struct Compiled {
     observing: bool,
 }
 
-impl Compiled {
+impl CompiledPlot {
     pub(super) fn layout(&self) -> &Layout {
         &self.layout
     }

@@ -1,4 +1,4 @@
-use super::{Before, Compiled, Compiling, PlotSimulation};
+use super::{Before, CompiledPlot, Compiling, PlotSimulation};
 use crate::plot::compile::{Compilation, CompileJob};
 use crate::plot::Plot;
 use mchprs_backends::Setup;
@@ -180,7 +180,7 @@ impl Plot {
         }
     }
 
-    fn stop_compiled(&mut self, compiled: Compiled, restore: bool) {
+    fn stop_compiled(&mut self, compiled: CompiledPlot, restore: bool) {
         debug!("Stopping redpiler");
         let backend = compiled.setup.name().to_owned();
         if !restore && !compiled.capabilities.write_back {
@@ -188,7 +188,7 @@ impl Plot {
                 "The {backend} backend doesn't keep the state it reached, so the plot returns to its state before compiling."
             ));
         }
-        let Compiled {
+        let CompiledPlot {
             simulation,
             before,
             mut written,
@@ -256,7 +256,7 @@ impl Plot {
             "Redpiler compiled the plot for the {backend} backend in {:?}.",
             compiling.started.elapsed()
         );
-        let mut compiled = Compiled {
+        let mut compiled = CompiledPlot {
             setup: compiling.setup,
             layout,
             capabilities: simulation.capabilities(),
