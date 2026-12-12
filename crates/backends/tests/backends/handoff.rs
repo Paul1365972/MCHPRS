@@ -1,7 +1,7 @@
 #![cfg(feature = "direct")]
 
 use crate::common::*;
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::block_store::BlockView;
 use mchprs_blocks::blocks::{Block, RedstoneWire, RedstoneWireSide};
 use mchprs_blocks::signal_strength::SignalStrength;
@@ -33,7 +33,7 @@ fn optimized_write_back_refreshes_wire_and_continues() {
     place_on_block(&mut world, lamp, Block::RedstoneLamp { lit: false });
     let region = world.blocks().region();
     settle(&mut world, region, 100).unwrap();
-    let mut simulated = Setup::parse("direct -o")
+    let mut simulated = BackendConfig::parse("direct -o")
         .unwrap()
         .simulate(&Source::new(&world, region))
         .unwrap();

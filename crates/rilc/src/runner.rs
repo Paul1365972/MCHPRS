@@ -1,6 +1,6 @@
+use crate::backend_config::BackendConfig;
 use crate::input::{Loaded, World};
 use crate::scenario::{Action, Scenario, Target};
-use crate::setup::Setup;
 use crate::Error;
 use mchprs_blocks::block_store::BlockView;
 use mchprs_blocks::blocks::Block;
@@ -44,10 +44,10 @@ pub trait Run {
     fn take_sounds(&mut self) -> Result<Vec<(usize, Sound)>, Error>;
 }
 
-pub fn start(input: &Loaded, setup: &Setup) -> Result<Box<dyn Run>, Error> {
+pub fn start(input: &Loaded, config: &BackendConfig) -> Result<Box<dyn Run>, Error> {
     Ok(match input {
-        Loaded::World(world) => Box::new(WorldRun::new(world, setup)?),
-        Loaded::Circuit(circuit) => Box::new(CircuitRun::new(labelled_graph(circuit), setup)?),
+        Loaded::World(world) => Box::new(WorldRun::new(world, config)?),
+        Loaded::Circuit(circuit) => Box::new(CircuitRun::new(labelled_graph(circuit), config)?),
     })
 }
 
@@ -108,9 +108,9 @@ struct WorldRun {
 }
 
 impl WorldRun {
-    fn new(world: &World, setup: &Setup) -> Result<WorldRun, Error> {
+    fn new(world: &World, config: &BackendConfig) -> Result<WorldRun, Error> {
         let region = world.blocks().region();
-        let simulated_world = setup.simulate(world)?;
+        let simulated_world = config.simulate(world)?;
         let mut targets = Vec::new();
         for pos in world.occupied_positions(region) {
             if strength_at(world, pos).is_some() && simulated_world.is_current(pos) {
@@ -189,8 +189,8 @@ struct CircuitRun {
 }
 
 impl CircuitRun {
-    fn new(graph: Graph, setup: &Setup) -> Result<CircuitRun, Error> {
-        let (circuit, simulation) = setup.build(graph)?;
+    fn new(graph: Graph, config: &BackendConfig) -> Result<CircuitRun, Error> {
+        let (circuit, simulation) = config.build(graph)?;
         let mut slots: Vec<(Target, NodeId)> = Vec::new();
         for id in circuit.ids().filter(|&id| circuit.node(id).observed) {
             let node = circuit.node(id);

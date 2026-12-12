@@ -5,7 +5,7 @@ use super::compile::CompileJob;
 use super::scoreboard::RedpilerStatus;
 use super::world::PlotBlocks;
 use super::Plot;
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::BlockPos;
 use mchprs_redstone::tick_queue::TickEntry;
 use mchprs_save_data::plot_data::Tps;
@@ -52,7 +52,7 @@ impl PlotSimulation {
     pub(super) fn backend_without_settling(&self) -> Option<&str> {
         match self {
             PlotSimulation::Compiled(compiled) if !compiled.capabilities.settling => {
-                Some(compiled.setup.name())
+                Some(compiled.backend.name())
             }
             _ => None,
         }
@@ -63,14 +63,14 @@ impl PlotSimulation {
             PlotSimulation::World(schedule) => (RedpilerStatus::Stopped, schedule.is_behind()),
             PlotSimulation::Compiling(compiling) => (
                 RedpilerStatus::Compiling {
-                    setup: compiling.setup.clone(),
+                    backend: compiling.backend.clone(),
                     step: compiling.job.step(),
                 },
                 false,
             ),
             PlotSimulation::Compiled(compiled) => (
                 RedpilerStatus::Running {
-                    setup: compiled.setup.clone(),
+                    backend: compiled.backend.clone(),
                 },
                 compiled.behind,
             ),
@@ -79,14 +79,14 @@ impl PlotSimulation {
 }
 
 pub struct Compiling {
-    setup: Setup,
+    backend: BackendConfig,
     job: CompileJob,
     before: Before,
     started: Instant,
 }
 
 pub struct CompiledPlot {
-    setup: Setup,
+    backend: BackendConfig,
     layout: Layout,
     simulation: Box<dyn Running<Blocks>>,
     capabilities: Capabilities,

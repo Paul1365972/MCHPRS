@@ -1,5 +1,5 @@
 use crate::common::*;
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::block_store::{BlockStore, BlockView};
 use mchprs_blocks::block_volume::BlockVolume;
 use mchprs_blocks::blocks::{Block, Button, Instrument, LeverFace, PressurePlate};
@@ -16,14 +16,14 @@ use mchprs_simulation::{Command, Event};
 
 fn simulate(
     world: &Interpreter<BlockVolume>,
-    setup: &Setup,
+    config: &BackendConfig,
     declared: &[(BlockPos, Role)],
 ) -> Result<SimulatedWorld, CompileError> {
     let source = Source {
         declared,
         ..Source::new(world, world.blocks().region())
     };
-    setup.simulate(&source)
+    config.simulate(&source)
 }
 
 fn lever_to_lamp() -> Interpreter<BlockVolume> {
@@ -35,16 +35,16 @@ fn lever_to_lamp() -> Interpreter<BlockVolume> {
 }
 
 test_all_backends!(ports_are_in_the_layout, optimized_ports_are_in_the_layout);
-fn ports_are_in_the_layout(setup: Setup) {
-    check_layout(setup, true);
+fn ports_are_in_the_layout(config: BackendConfig) {
+    check_layout(config, true);
 }
 
 #[cfg(feature = "direct")]
-fn optimized_ports_are_in_the_layout(setup: Setup) {
-    check_layout(setup, false);
+fn optimized_ports_are_in_the_layout(config: BackendConfig) {
+    check_layout(config, false);
 }
 
-fn check_layout(setup: Setup, keeps_wire: bool) {
+fn check_layout(config: BackendConfig, keeps_wire: bool) {
     let mut world = lever_to_lamp();
     make_wire(&mut world, pos(3, 1, 0));
     let plate = Block::StonePressurePlate(PressurePlate { powered: false });
@@ -62,7 +62,7 @@ fn check_layout(setup: Setup, keeps_wire: bool) {
         powered: false,
     };
     world.set_block(pos(1, 0, 3), note_block);
-    let simulated_world = simulate(&world, &setup, &[]).expect("the world simulates");
+    let simulated_world = simulate(&world, &config, &[]).expect("the world simulates");
     let layout = simulated_world.layout();
     let mut components: Vec<_> = layout
         .positions()
@@ -94,14 +94,14 @@ fn check_layout(setup: Setup, keeps_wire: bool) {
         .collect();
     components.sort_unstable_by_key(|&(pos, _)| pos);
     expected.sort_unstable_by_key(|&(pos, _)| pos);
-    assert_eq!(components, expected, "with `{setup}`");
+    assert_eq!(components, expected, "with `{config}`");
 }
 
 test_all_backends!(declared_output_is_in_the_layout);
-fn declared_output_is_in_the_layout(setup: Setup) {
+fn declared_output_is_in_the_layout(config: BackendConfig) {
     let world = lever_to_lamp();
     let repeater = pos(1, 1, 0);
-    let simulated_world = simulate(&world, &setup, &[(repeater, Role::Output)]);
+    let simulated_world = simulate(&world, &config, &[(repeater, Role::Output)]);
     let component = simulated_world
         .expect("the world simulates")
         .layout()
@@ -109,15 +109,15 @@ fn declared_output_is_in_the_layout(setup: Setup) {
     assert_eq!(
         component.and_then(|component| component.port),
         Some(Role::Output),
-        "with `{setup}`"
+        "with `{config}`"
     );
 }
 
 test_all_backends!(lever_declared_as_output_refuses_input);
-fn lever_declared_as_output_refuses_input(setup: Setup) {
+fn lever_declared_as_output_refuses_input(config: BackendConfig) {
     let world = lever_to_lamp();
     let lever = pos(0, 1, 0);
-    let simulated_world = simulate(&world, &setup, &[(lever, Role::Output)]);
+    let simulated_world = simulate(&world, &config, &[(lever, Role::Output)]);
     let refused = simulated_world
         .expect("the world simulates")
         .apply_input(lever, Input::Toggle);
@@ -126,63 +126,63 @@ fn lever_declared_as_output_refuses_input(setup: Setup) {
             refused,
             Err(ApplyInputError::Refused(InputError::NotAnInput))
         ),
-        "with `{setup}`"
+        "with `{config}`"
     );
 }
 
 test_all_backends!(a_running_simulation_refuses_an_input_without_a_component);
-fn a_running_simulation_refuses_an_input_without_a_component(setup: Setup) {
+fn a_running_simulation_refuses_an_input_without_a_component(config: BackendConfig) {
     let world = lever_to_lamp();
     let source = Source::new(&world, world.blocks().region());
-    let compiled = setup.compile(&source, &mut CompileContext::silent());
+    let compiled = config.compile(&source, &mut CompileContext::silent());
     let (simulation, _) = compiled.expect("the world compiles");
     let mut running = simulation.start().expect("the simulation starts");
     let empty = pos(3, 3, 3);
     running.send(Command::ApplyInput(empty, Input::Toggle));
     let update = running.wait().expect("the simulation runs");
     let refused = Event::Refused(empty, InputError::NotAnInput);
-    assert_eq!(update.events, [refused], "with `{setup}`");
+    assert_eq!(update.events, [refused], "with `{config}`");
     running.stop().expect("the simulation stops");
 }
 
 test_all_backends!(a_running_simulation_continues_the_tick_count);
-fn a_running_simulation_continues_the_tick_count(setup: Setup) {
+fn a_running_simulation_continues_the_tick_count(config: BackendConfig) {
     let world = lever_to_lamp();
     let source = Source::new(&world, world.blocks().region());
-    let compiled = setup.compile(&source, &mut CompileContext::silent());
+    let compiled = config.compile(&source, &mut CompileContext::silent());
     let (mut simulation, _) = compiled.expect("the world compiles");
     simulation.run(3).expect("the simulation runs");
     let mut running = simulation.start().expect("the simulation starts");
     running.send(Command::ApplyInput(pos(3, 3, 3), Input::Toggle));
     let update = running.wait().expect("the simulation runs");
-    assert_eq!(update.ticks, 3, "with `{setup}`");
+    assert_eq!(update.ticks, 3, "with `{config}`");
     running.stop().expect("the simulation stops");
 }
 
 test_all_backends!(declared_port_without_component_is_refused);
-fn declared_port_without_component_is_refused(setup: Setup) {
+fn declared_port_without_component_is_refused(config: BackendConfig) {
     let world = lever_to_lamp();
     let empty = pos(3, 3, 3);
-    let refused = simulate(&world, &setup, &[(empty, Role::Output)]);
+    let refused = simulate(&world, &config, &[(empty, Role::Output)]);
     assert!(
         matches!(refused, Err(CompileError::Port(PortError::NoComponent(at))) if at == empty),
-        "with `{setup}`"
+        "with `{config}`"
     );
 }
 
 test_all_backends!(a_settled_world_shows_the_state_it_settled_in);
-fn a_settled_world_shows_the_state_it_settled_in(setup: Setup) {
+fn a_settled_world_shows_the_state_it_settled_in(config: BackendConfig) {
     let world = lever_to_lamp();
-    let mut simulated_world = simulate(&world, &setup, &[]).expect("the world simulates");
+    let mut simulated_world = simulate(&world, &config, &[]).expect("the world simulates");
     let lever = pos(0, 1, 0);
     let lamp = pos(2, 1, 0);
     simulated_world
         .apply_input(lever, Input::Toggle)
         .expect("the lever is an input");
     let ran = simulated_world.settle(10).expect("the simulation settles");
-    assert_eq!(ran.stop, Some(Stop::Settled), "with `{setup}`");
+    assert_eq!(ran.stop, Some(Stop::Settled), "with `{config}`");
     let lit = Block::RedstoneLamp { lit: true };
-    assert_eq!(simulated_world.block(lamp), lit, "with `{setup}`");
+    assert_eq!(simulated_world.block(lamp), lit, "with `{config}`");
 }
 
 #[cfg(feature = "vanilla")]

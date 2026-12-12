@@ -7,9 +7,9 @@ mod scenario_generator;
 mod world_generator;
 mod worlds;
 
+use crate::backend_config::BackendConfig;
 use crate::input::Loaded;
 use crate::runner::labelled_graph;
-use crate::setup::Setup;
 use crate::{Error, Outcome};
 use circuit_generator::CircuitCase;
 use clap::{Args, Subcommand};
@@ -79,7 +79,7 @@ struct GivenCircuits(Vec<(String, Graph)>);
 
 impl GivenCircuits {
     fn read(inputs: &[PathBuf]) -> Result<GivenCircuits, Error> {
-        let reference = Setup::reference();
+        let reference = BackendConfig::reference();
         let mut given = Vec::new();
         for path in inputs {
             let context = &mut GraphContext::silent();

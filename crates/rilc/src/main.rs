@@ -1,3 +1,4 @@
+mod backend_config;
 mod compile;
 mod diff;
 mod dot;
@@ -8,14 +9,13 @@ mod oracle;
 mod run;
 mod runner;
 mod scenario;
-mod setup;
 mod test;
 mod update;
 
 use anyhow::Error;
+use backend_config::BackendConfig;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
-use setup::Setup;
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -27,9 +27,9 @@ const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (", env!("GIT_HASH"),
 /// Whether the command's claim holds
 type Outcome = Result<bool, Error>;
 
-/// Compiles, runs, compares, tests and fuzzes Redpiler setups.
+/// Compiles, runs, compares, tests and fuzzes Redpiler backends.
 ///
-/// Exits with 0 when the command's claim holds, 1 when it doesn't (a test fails, two setups
+/// Exits with 0 when the command's claim holds, 1 when it doesn't (a test fails, two backends
 /// differ, a fuzzed property fails or no case checked it), and 2 when it can't run.
 #[derive(Parser)]
 #[command(version = VERSION)]
@@ -52,13 +52,18 @@ enum Command {
         print_after_all: bool,
     },
     /// Compile a world or a RIL circuit and write the result as RIL, or as Graphviz DOT
-    #[command(after_help = setup::help())]
+    #[command(after_help = backend_config::help())]
     Compile {
         /// A schematic, a plot file or a RIL file
         input: PathBuf,
-        /// The setup to compile for, like "direct -o"; defaults to the first backend
-        #[arg(short = 'b', long = "backend", value_name = "SETUP", value_parser = Setup::parse)]
-        setup: Option<Setup>,
+        /// The backend and its flags, like "direct -o"; defaults to the first backend
+        #[arg(
+            short = 'b',
+            long = "backend",
+            value_name = "BACKEND",
+            value_parser = BackendConfig::parse
+        )]
+        config: Option<BackendConfig>,
         /// The circuit to compile, if the RIL file holds several
         #[arg(long, value_name = "NAME")]
         circuit: Option<String>,
@@ -72,14 +77,19 @@ enum Command {
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
     },
-    /// Play a scenario of a world or a RIL circuit on a setup running by itself and time it
-    #[command(after_help = setup::help())]
+    /// Play a scenario of a world or a RIL circuit on a backend running by itself and time it
+    #[command(after_help = backend_config::help())]
     Run {
         /// The scenario, a TOML file
         scenario: PathBuf,
-        /// The setup to run on, like "direct -o"
-        #[arg(short = 'b', long = "backend", value_name = "SETUP", value_parser = Setup::parse)]
-        setup: Setup,
+        /// The backend and its flags, like "direct -o"
+        #[arg(
+            short = 'b',
+            long = "backend",
+            value_name = "BACKEND",
+            value_parser = BackendConfig::parse
+        )]
+        config: BackendConfig,
         /// Play the scenario this many times, each on a fresh engine
         #[arg(long, value_name = "N", default_value = "1")]
         runs: NonZeroUsize,
@@ -90,21 +100,21 @@ enum Command {
         #[arg(long, value_name = "FILE")]
         save_outputs: Option<PathBuf>,
     },
-    /// Play a scenario on two setups and show the first tick after which a component that both
-    /// show differs
-    #[command(after_help = setup::help())]
+    /// Play a scenario on two backend configurations and show the first tick after which a
+    /// component that both show differs
+    #[command(after_help = backend_config::help())]
     Diff {
         /// The scenario, a TOML file
         scenario: PathBuf,
-        /// Each of the two setups, like -b direct -b "direct -o"
+        /// Each of the two backends, like -b direct -b "direct -o"
         #[arg(
             short = 'b',
             long = "backend",
-            value_name = "SETUP",
-            value_parser = Setup::parse,
+            value_name = "BACKEND",
+            value_parser = BackendConfig::parse,
             required = true
         )]
-        setups: Vec<Setup>,
+        configs: Vec<BackendConfig>,
     },
     /// Check a property of Redpiler on random cases
     Fuzz {
@@ -135,14 +145,14 @@ fn main() -> ExitCode {
         } => test::run_tests(&path, update, print_after_all),
         Command::Compile {
             input,
-            setup,
+            config,
             circuit,
             print_after_all,
             dot,
             output,
         } => compile::command(
             &input,
-            &setup.unwrap_or_default(),
+            &config.unwrap_or_default(),
             circuit.as_deref(),
             print_after_all,
             dot,
@@ -150,13 +160,13 @@ fn main() -> ExitCode {
         ),
         Command::Run {
             scenario,
-            setup,
+            config,
             runs,
             unlimited,
             save_outputs,
-        } => run::command(&scenario, &setup, runs, unlimited, save_outputs.as_deref()),
-        Command::Diff { scenario, setups } => {
-            let [first, second] = two_setups(setups);
+        } => run::command(&scenario, &config, runs, unlimited, save_outputs.as_deref()),
+        Command::Diff { scenario, configs } => {
+            let [first, second] = two_configs(configs);
             diff::command(&scenario, [&first, &second])
         }
         Command::Fuzz { property } => fuzz::command(property),
@@ -176,17 +186,17 @@ fn main() -> ExitCode {
     }
 }
 
-fn two_setups(setups: Vec<Setup>) -> [Setup; 2] {
-    let Ok(setups) = <[Setup; 2]>::try_from(setups) else {
+fn two_configs(configs: Vec<BackendConfig>) -> [BackendConfig; 2] {
+    let Ok(configs) = <[BackendConfig; 2]>::try_from(configs) else {
         let mut cli = Cli::command();
         cli.build();
         cli.find_subcommand_mut("diff")
             .expect("diff is a subcommand")
             .error(
                 ErrorKind::WrongNumberOfValues,
-                "diff takes exactly two setups",
+                "diff takes exactly two backends",
             )
             .exit();
     };
-    setups
+    configs
 }

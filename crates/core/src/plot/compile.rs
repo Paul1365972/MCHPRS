@@ -1,6 +1,6 @@
 use super::world::PlotBlocks;
 use anyhow::{anyhow, Result};
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::region::Region;
 use mchprs_blocks::BlockPos;
 use mchprs_redstone::tick_queue::TickEntry;
@@ -32,7 +32,7 @@ impl CompileJob {
         region: Region,
         ticks: Vec<TickEntry>,
         observed: Vec<BlockPos>,
-        setup: Setup,
+        backend: BackendConfig,
         name: String,
     ) -> io::Result<CompileJob> {
         let (step_sender, steps) = mpsc::channel();
@@ -51,7 +51,7 @@ impl CompileJob {
                     observed: &observed,
                     ..Source::new(&*world, region)
                 };
-                let compiled = setup.compile(&source, &mut context).map_err(Into::into);
+                let compiled = backend.compile(&source, &mut context).map_err(Into::into);
                 let compilation = compiled.and_then(|(simulation, layout)| {
                     let simulation = simulation.start()?;
                     Ok(Compilation { simulation, layout })

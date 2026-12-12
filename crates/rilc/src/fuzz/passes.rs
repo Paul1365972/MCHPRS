@@ -3,10 +3,10 @@ use super::report::{self, caught, illegal_trace, FailedCase, Failure};
 use super::rng::Rng;
 use super::scenario_generator::label;
 use super::{Cases, GivenCircuits};
+use crate::backend_config::BackendConfig;
 use crate::oracle::reference::ReferenceEngine;
 use crate::oracle::trace::{trace, TraceContents};
 use crate::oracle::{Oracle, Step, Verdict};
-use crate::setup::Setup;
 use crate::{Error, Outcome};
 use anyhow::anyhow;
 use mchprs_redpiler::circuit::{Circuit, NodeId};
@@ -22,8 +22,8 @@ pub fn command(inputs: &[PathBuf], list: Option<&str>, cases: &Cases) -> Outcome
     let pipeline = match list {
         Some(names) => passes::named(names)?,
         None => {
-            let setup = Setup::parse("direct --optimize --io-only")?;
-            setup.graph_backend()?.passes(setup.flags())
+            let config = BackendConfig::parse("direct --optimize --io-only")?;
+            config.graph_backend()?.passes(config.flags())
         }
     };
     let alone: Vec<_> = all().into_iter().map(|pass| vec![pass]).collect();
@@ -53,7 +53,7 @@ pub fn command(inputs: &[PathBuf], list: Option<&str>, cases: &Cases) -> Outcome
                 Err(problem) => {
                     let names: Vec<&str> = list.iter().map(|pass| pass.name()).collect();
                     let names = names.join(",");
-                    let unoptimized = case.setup(&Setup::reference());
+                    let unoptimized = case.config(&BackendConfig::reference());
                     let optimized = format!("{unoptimized} --passes={names}");
                     return Err(Failure {
                         command: format!("{command} --passes={names}"),

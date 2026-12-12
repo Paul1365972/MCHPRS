@@ -1,4 +1,4 @@
-use mchprs_backends::{backends, Setup};
+use mchprs_backends::{backends, BackendConfig};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -142,11 +142,11 @@ impl RedpilerConfig {
         let mut all = Vec::new();
         for backend in backends() {
             match self.configured(backend.name()) {
-                Ok(setup) => all.push(setup),
+                Ok(backend) => all.push(backend),
                 Err(problem) => problems.push(problem),
             }
         }
-        let default = match Setup::parse(&self.default_backend) {
+        let default = match BackendConfig::parse(&self.default_backend) {
             Ok(given) => all
                 .iter()
                 .find(|configured| configured.name() == given.name())
@@ -164,14 +164,14 @@ impl RedpilerConfig {
         }
     }
 
-    fn configured(&self, name: &str) -> Result<Setup, String> {
+    fn configured(&self, name: &str) -> Result<BackendConfig, String> {
         let flags = self.flags.get(name).map_or("", String::as_str);
-        Setup::parse(&format!("{name} {flags}"))
+        BackendConfig::parse(&format!("{name} {flags}"))
             .map_err(|error| format!("Invalid `redpiler.flags.{name}` in {PATH}: {error}"))
     }
 }
 
 pub struct Backends {
-    pub default: Setup,
-    pub all: Vec<Setup>,
+    pub default: BackendConfig,
+    pub all: Vec<BackendConfig>,
 }

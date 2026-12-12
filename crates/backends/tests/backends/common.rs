@@ -1,4 +1,4 @@
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::block_store::{BlockStore, BlockView};
 use mchprs_blocks::block_volume::BlockVolume;
 use mchprs_blocks::blocks::{Block, LeverFace, Repeater};
@@ -27,13 +27,15 @@ macro_rules! test_all_backends {
             #[cfg(feature = "direct")]
             #[test]
             fn direct() {
-                super::$name(mchprs_backends::Setup::parse("direct").unwrap());
+                super::$name(mchprs_backends::BackendConfig::parse("direct").unwrap());
             }
 
             #[cfg(feature = "direct")]
             #[test]
             fn direct_optimized() {
-                super::$optimized(mchprs_backends::Setup::parse("direct --optimize").unwrap());
+                super::$optimized(
+                    mchprs_backends::BackendConfig::parse("direct --optimize").unwrap(),
+                );
             }
         }
     };
@@ -41,19 +43,21 @@ macro_rules! test_all_backends {
 pub(crate) use test_all_backends;
 
 pub struct Runner {
-    setup: Setup,
+    config: BackendConfig,
     simulated_world: SimulatedWorld,
 }
 
 impl Runner {
-    pub fn new(world: &Interpreter<BlockVolume>, setup: &Setup) -> Runner {
+    pub fn new(world: &Interpreter<BlockVolume>, config: &BackendConfig) -> Runner {
         let source = Source {
             ticks: world.tick_entries(),
             ..Source::new(world, world.blocks().region())
         };
-        let simulated_world = setup.simulate(&source).expect("the test circuit simulates");
+        let simulated_world = config
+            .simulate(&source)
+            .expect("the test circuit simulates");
         Runner {
-            setup: setup.clone(),
+            config: config.clone(),
             simulated_world,
         }
     }
@@ -79,7 +83,7 @@ impl Runner {
             powered_at(&self.simulated_world, pos),
             Some(powered),
             "with `{}`",
-            self.setup
+            self.config
         );
     }
 
@@ -92,8 +96,8 @@ impl Runner {
 }
 
 #[cfg(feature = "vanilla")]
-pub fn vanilla() -> Setup {
-    Setup::new(
+pub fn vanilla() -> BackendConfig {
+    BackendConfig::new(
         &mchprs_backends::vanilla::VanillaBackend,
         Default::default(),
     )

@@ -1,7 +1,7 @@
+use crate::backend_config::BackendConfig;
 use crate::numbers::{counted, grouped, when};
 use crate::runner::{describe, input_slots, start, Run};
 use crate::scenario::Scenario;
-use crate::setup::Setup;
 use crate::{Error, Outcome};
 use mchprs_redstone::sound::SoundSource;
 use rustc_hash::FxHashSet;
@@ -11,10 +11,10 @@ use std::path::Path;
 
 const SHOWN_DIFFERENCES: usize = 12;
 
-pub fn command(scenario_path: &Path, setups: [&Setup; 2]) -> Outcome {
+pub fn command(scenario_path: &Path, configs: [&BackendConfig; 2]) -> Outcome {
     let scenario = Scenario::read(scenario_path)?;
     let input = scenario.read_input()?;
-    let mut runs = [start(&input, setups[0])?, start(&input, setups[1])?];
+    let mut runs = [start(&input, configs[0])?, start(&input, configs[1])?];
     let slots = [
         input_slots(&mut *runs[0], &scenario)?,
         input_slots(&mut *runs[1], &scenario)?,
@@ -22,7 +22,7 @@ pub fn command(scenario_path: &Path, setups: [&Setup; 2]) -> Outcome {
     let pairs = pairs([&*runs[0], &*runs[1]]);
     let mut tick = 0;
     let mut last_action = None;
-    let mut differences = compare(&mut runs, &pairs, setups)?;
+    let mut differences = compare(&mut runs, &pairs, configs)?;
     'steps: for (index, step) in scenario.steps.iter().enumerate() {
         if !differences.is_empty() {
             break;
@@ -40,13 +40,13 @@ pub fn command(scenario_path: &Path, setups: [&Setup; 2]) -> Outcome {
                 run.run(1)?;
             }
             tick += 1;
-            differences = compare(&mut runs, &pairs, setups)?;
+            differences = compare(&mut runs, &pairs, configs)?;
             if !differences.is_empty() {
                 break 'steps;
             }
         }
     }
-    let [first, second] = setups;
+    let [first, second] = configs;
     if differences.is_empty() {
         println!(
             "{first} and {second} agree on {} for {}",
@@ -94,9 +94,9 @@ fn pairs(runs: [&dyn Run; 2]) -> Vec<[usize; 2]> {
 fn compare(
     runs: &mut [Box<dyn Run>; 2],
     pairs: &[[usize; 2]],
-    setups: [&Setup; 2],
+    configs: [&BackendConfig; 2],
 ) -> Result<Vec<String>, Error> {
-    let [first, second] = setups;
+    let [first, second] = configs;
     let mut differences = Vec::new();
     for &[first_slot, second_slot] in pairs {
         let shown = [runs[0].shown(first_slot)?, runs[1].shown(second_slot)?];

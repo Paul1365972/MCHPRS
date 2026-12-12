@@ -3,7 +3,7 @@ use crate::oracle::reference::ReferenceBackend;
 use crate::Error;
 use anyhow::{anyhow, bail};
 use mchprs_backends::vanilla::VanillaBackend;
-use mchprs_backends::{Setup as BackendSetup, GRAPH_BACKENDS};
+use mchprs_backends::GRAPH_BACKENDS;
 use mchprs_redpiler::backend::{GraphBackend, GraphContext};
 use mchprs_redpiler::circuit::Circuit;
 use mchprs_redpiler::graph::Graph;
@@ -19,15 +19,16 @@ use mchprs_syntax::flag::FlagValues;
 use std::fmt;
 
 #[derive(Clone)]
-pub struct Setup {
-    backend: BackendSetup,
+pub struct BackendConfig {
+    backend: mchprs_backends::BackendConfig,
     graph: Option<&'static dyn GraphBackend>,
     passes: Option<String>,
 }
 
-impl Setup {
-    pub fn parse(text: &str) -> Result<Setup, Error> {
-        let (backend, own_values) = BackendSetup::parse_among(text, &backends(), &[PASSES])?;
+impl BackendConfig {
+    pub fn parse(text: &str) -> Result<BackendConfig, Error> {
+        let (backend, own_values) =
+            mchprs_backends::BackendConfig::parse_among(text, &backends(), &[PASSES])?;
         let graph = find_graph_backend(backend.name());
         let passes = match (own_values.text(&PASSES), &graph) {
             (None, _) => None,
@@ -42,16 +43,16 @@ impl Setup {
                 Some(names.to_owned())
             }
         };
-        Ok(Setup {
+        Ok(BackendConfig {
             backend,
             graph,
             passes,
         })
     }
 
-    pub fn reference() -> Setup {
-        Setup {
-            backend: BackendSetup::new(&ReferenceBackend, FlagValues::default()),
+    pub fn reference() -> BackendConfig {
+        BackendConfig {
+            backend: mchprs_backends::BackendConfig::new(&ReferenceBackend, FlagValues::default()),
             graph: Some(&ReferenceBackend),
             passes: None,
         }
@@ -128,8 +129,8 @@ impl Setup {
         let backend = self.graph_backend()?;
         let options = backend.extract_options(self.flags());
         if options.wire_outputs != WireOutputs::default() {
-            let setup = &self.backend;
-            bail!("{setup} treats wires as outputs, which only applies to worlds");
+            let config = &self.backend;
+            bail!("{config} treats wires as outputs, which only applies to worlds");
         }
         Ok(backend)
     }
@@ -154,20 +155,20 @@ impl Setup {
     }
 }
 
-impl Default for Setup {
-    fn default() -> Setup {
+impl Default for BackendConfig {
+    fn default() -> BackendConfig {
         match GRAPH_BACKENDS.first() {
-            Some(&backend) => Setup {
-                backend: BackendSetup::new(backend, FlagValues::default()),
+            Some(&backend) => BackendConfig {
+                backend: mchprs_backends::BackendConfig::new(backend, FlagValues::default()),
                 graph: Some(backend),
                 passes: None,
             },
-            None => Setup::reference(),
+            None => BackendConfig::reference(),
         }
     }
 }
 
-impl fmt::Display for Setup {
+impl fmt::Display for BackendConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.backend)?;
         if let Some(names) = &self.passes {
@@ -196,7 +197,7 @@ pub fn help() -> String {
     let passes = PASSES.name();
     let description = PASSES.description();
     help.push_str(&format!(
-        "\nA setup of a graph backend also takes --{passes}=PASSES: {description}"
+        "\nA graph backend also takes --{passes}=PASSES: {description}"
     ));
     help
 }

@@ -1,8 +1,8 @@
 use super::rng::Rng;
 use super::scenario_generator::{random_steps, random_strength, WARM_UP_TICKS};
+use crate::backend_config::BackendConfig;
 use crate::oracle::reference::ReferenceEngine;
 use crate::oracle::{play, Step};
-use crate::setup::Setup;
 use mchprs_blocks::blocks::{ComparatorMode, Instrument};
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::behavior::{InputStrengths, Outcome, Pending};
@@ -62,10 +62,10 @@ impl CircuitCase {
         }
     }
 
-    pub fn setup(&self, setup: &Setup) -> String {
+    pub fn config(&self, config: &BackendConfig) -> String {
         match self.observes_ports_only {
-            true => format!("{setup} -i"),
-            false => setup.to_string(),
+            true => format!("{config} -i"),
+            false => config.to_string(),
         }
     }
 }

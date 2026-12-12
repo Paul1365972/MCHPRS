@@ -1,7 +1,7 @@
 use super::{Before, CompiledPlot, Compiling, PlotSimulation};
 use crate::plot::compile::{Compilation, CompileJob};
 use crate::plot::Plot;
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::block_store::{BlockStore, BlockView};
 use mchprs_blocks::BlockPos;
 use mchprs_redstone::input::Input;
@@ -81,7 +81,7 @@ impl Plot {
         }
     }
 
-    pub fn start_redpiler(&mut self, setup: Setup) -> Result<(), StartError> {
+    pub fn start_redpiler(&mut self, backend: BackendConfig) -> Result<(), StartError> {
         self.save();
         if !self.simulation.is_editable() {
             return Err(StartError::Running);
@@ -89,7 +89,7 @@ impl Plot {
         if !self.world.save_state.is_saved() {
             return Err(StartError::Unsaved);
         }
-        debug!("Starting redpiler with {setup}");
+        debug!("Starting redpiler with {backend}");
         let blocks = Arc::new(self.world.copy_blocks());
         let observed = self
             .probes
@@ -101,7 +101,7 @@ impl Plot {
             self.world.region(),
             self.world.redstone.ticks.entries().to_vec(),
             observed,
-            setup.clone(),
+            backend.clone(),
             format!("p{},{}", self.world.x, self.world.z),
         )
         .map_err(|error| {
@@ -112,7 +112,7 @@ impl Plot {
         self.halted = false;
         let ticks = mem::take(&mut self.world.redstone.ticks).into_entries();
         self.simulation = PlotSimulation::Compiling(Compiling {
-            setup,
+            backend,
             job,
             before: Before { blocks, ticks },
             started: Instant::now(),
@@ -182,7 +182,7 @@ impl Plot {
 
     fn stop_compiled(&mut self, compiled: CompiledPlot, restore: bool) {
         debug!("Stopping redpiler");
-        let backend = compiled.setup.name().to_owned();
+        let backend = compiled.backend.name().to_owned();
         if !restore && !compiled.capabilities.write_back {
             self.broadcast(&format!(
                 "The {backend} backend doesn't keep the state it reached, so the plot returns to its state before compiling."
@@ -251,13 +251,13 @@ impl Plot {
                 return;
             }
         };
-        let backend = compiling.setup.name().to_owned();
+        let backend = compiling.backend.name().to_owned();
         let message = format!(
             "Redpiler compiled the plot for the {backend} backend in {:?}.",
             compiling.started.elapsed()
         );
         let mut compiled = CompiledPlot {
-            setup: compiling.setup,
+            backend: compiling.backend,
             layout,
             capabilities: simulation.capabilities(),
             simulation,

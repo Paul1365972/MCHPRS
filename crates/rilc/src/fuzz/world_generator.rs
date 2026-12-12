@@ -2,9 +2,9 @@ pub mod builder;
 
 use super::rng::Rng;
 use super::scenario_generator::{random_steps, WARM_UP_TICKS};
+use crate::backend_config::BackendConfig;
 use crate::input::World;
 use crate::oracle::Step;
-use crate::setup::Setup;
 use crate::Error;
 use anyhow::{anyhow, Context};
 use mchprs_blocks::block_entities::BlockEntity;
@@ -39,7 +39,7 @@ pub fn warm_up(world: &mut World, rng: &mut Rng) -> Result<Graph, Error> {
 }
 
 fn extracted_graph(world: &World) -> Result<Graph, Error> {
-    let graph = Setup::reference().world_graph(world, &mut GraphContext::silent());
+    let graph = BackendConfig::reference().world_graph(world, &mut GraphContext::silent());
     graph.context("the world does not compile")
 }
 

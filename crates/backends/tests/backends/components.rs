@@ -1,5 +1,5 @@
 use crate::common::*;
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::block_store::{BlockStore, BlockView};
 use mchprs_blocks::blocks::{Block, PressurePlate};
 use mchprs_blocks::signal_strength::SignalStrength;
@@ -10,13 +10,13 @@ use mchprs_redstone::wire;
 use mchprs_redstone::{update_region, RedstoneWorld};
 
 test_all_backends!(lever_on_off);
-fn lever_on_off(setup: Setup) {
+fn lever_on_off(config: BackendConfig) {
     let lever_pos = pos(0, 1, 0);
 
     let mut world = test_world(16, 16, 16);
     make_lever(&mut world, lever_pos);
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(lever_pos, false);
 
     runner.use_block(lever_pos);
@@ -27,7 +27,7 @@ fn lever_on_off(setup: Setup) {
 }
 
 test_all_backends!(trapdoor_on_off);
-fn trapdoor_on_off(setup: Setup) {
+fn trapdoor_on_off(config: BackendConfig) {
     let lever_pos = pos(0, 1, 0);
     let trapdoor_pos = pos(1, 0, 0);
 
@@ -35,7 +35,7 @@ fn trapdoor_on_off(setup: Setup) {
     make_lever(&mut world, lever_pos);
     world.set_block(trapdoor_pos, trapdoor());
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(trapdoor_pos, false);
 
     runner.use_block(lever_pos);
@@ -46,7 +46,7 @@ fn trapdoor_on_off(setup: Setup) {
 }
 
 test_all_backends!(pressure_plate_on_off);
-fn pressure_plate_on_off(setup: Setup) {
+fn pressure_plate_on_off(config: BackendConfig) {
     let plate_pos = pos(0, 1, 0);
     let trapdoor_pos = pos(1, 0, 0);
 
@@ -58,7 +58,7 @@ fn pressure_plate_on_off(setup: Setup) {
     );
     world.set_block(trapdoor_pos, trapdoor());
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(trapdoor_pos, false);
 
     runner.apply_input(plate_pos, Input::Touch(true));
@@ -72,7 +72,7 @@ fn pressure_plate_on_off(setup: Setup) {
 }
 
 test_all_backends!(pressure_plate_saved_pressed_turns_off);
-fn pressure_plate_saved_pressed_turns_off(setup: Setup) {
+fn pressure_plate_saved_pressed_turns_off(config: BackendConfig) {
     let plate_pos = pos(0, 1, 0);
     let trapdoor_pos = pos(1, 0, 0);
 
@@ -86,7 +86,7 @@ fn pressure_plate_saved_pressed_turns_off(setup: Setup) {
     let region = world.blocks().region();
     update_region(&mut world, region);
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(trapdoor_pos, true);
     runner.apply_input(plate_pos, Input::Touch(false));
     for _ in 0..10 {
@@ -96,7 +96,7 @@ fn pressure_plate_saved_pressed_turns_off(setup: Setup) {
 }
 
 test_all_backends!(lamp_on_off);
-fn lamp_on_off(setup: Setup) {
+fn lamp_on_off(config: BackendConfig) {
     let lever_pos = pos(0, 1, 0);
     let lamp_pos = pos(1, 0, 0);
 
@@ -104,7 +104,7 @@ fn lamp_on_off(setup: Setup) {
     make_lever(&mut world, lever_pos);
     world.set_block(lamp_pos, Block::RedstoneLamp { lit: false });
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(lamp_pos, false);
 
     runner.use_block(lever_pos);
@@ -116,7 +116,7 @@ fn lamp_on_off(setup: Setup) {
 }
 
 test_all_backends!(wall_torch_on_off);
-fn wall_torch_on_off(setup: Setup) {
+fn wall_torch_on_off(config: BackendConfig) {
     let lever_pos = pos(0, 1, 0);
     let torch_pos = pos(1, 0, 0);
 
@@ -130,7 +130,7 @@ fn wall_torch_on_off(setup: Setup) {
         },
     );
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(torch_pos, true);
 
     runner.use_block(lever_pos);
@@ -143,7 +143,7 @@ fn wall_torch_on_off(setup: Setup) {
 }
 
 test_all_backends!(torch_on_off);
-fn torch_on_off(setup: Setup) {
+fn torch_on_off(config: BackendConfig) {
     let lever_pos = pos(0, 2, 0);
     let torch_pos = pos(2, 2, 0);
 
@@ -152,7 +152,7 @@ fn torch_on_off(setup: Setup) {
     make_wire(&mut world, pos(1, 1, 0));
     place_on_block(&mut world, torch_pos, Block::RedstoneTorch { lit: true });
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(torch_pos, true);
 
     runner.use_block(lever_pos);
@@ -165,7 +165,7 @@ fn torch_on_off(setup: Setup) {
 }
 
 test_all_backends!(repeater_on_off);
-fn repeater_on_off(setup: Setup) {
+fn repeater_on_off(config: BackendConfig) {
     let lever_pos = pos(0, 2, 0);
     let trapdoor_pos = pos(2, 1, 0);
 
@@ -175,7 +175,7 @@ fn repeater_on_off(setup: Setup) {
         make_repeater(&mut world, pos(1, 1, 0), delay as u8, BlockDirection::West);
         world.set_block(trapdoor_pos, trapdoor());
 
-        let mut runner = Runner::new(&world, &setup);
+        let mut runner = Runner::new(&world, &config);
         runner.check_block_powered(trapdoor_pos, false);
 
         runner.use_block(lever_pos);
@@ -194,7 +194,7 @@ fn repeater_on_off(setup: Setup) {
 }
 
 test_all_backends!(wire_barely_reaches);
-fn wire_barely_reaches(setup: Setup) {
+fn wire_barely_reaches(config: BackendConfig) {
     let lever_pos = pos(0, 1, 0);
     let trapdoor_pos = pos(16, 1, 0);
 
@@ -205,7 +205,7 @@ fn wire_barely_reaches(setup: Setup) {
     }
     world.set_block(trapdoor_pos, trapdoor());
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(trapdoor_pos, false);
     runner.use_block(lever_pos);
     runner.check_block_powered(trapdoor_pos, true);
@@ -214,7 +214,7 @@ fn wire_barely_reaches(setup: Setup) {
 }
 
 test_all_backends!(wire_no_reach);
-fn wire_no_reach(setup: Setup) {
+fn wire_no_reach(config: BackendConfig) {
     let lever_pos = pos(0, 1, 0);
     let trapdoor_pos = pos(17, 1, 0);
 
@@ -225,7 +225,7 @@ fn wire_no_reach(setup: Setup) {
     }
     world.set_block(trapdoor_pos, trapdoor());
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(trapdoor_pos, false);
     runner.use_block(lever_pos);
     runner.check_block_powered(trapdoor_pos, false);
@@ -235,7 +235,7 @@ fn wire_no_reach(setup: Setup) {
 
 test_all_backends!(ground_torch_does_not_power_block_below);
 /// https://github.com/MCHPR/MCHPRS/issues/218
-fn ground_torch_does_not_power_block_below(setup: Setup) {
+fn ground_torch_does_not_power_block_below(config: BackendConfig) {
     let torch_pos = pos(0, 1, 0);
     let lamp_pos = pos(0, 0, 0);
 
@@ -246,13 +246,13 @@ fn ground_torch_does_not_power_block_below(setup: Setup) {
     let lamp = world.block(lamp_pos);
     world.schedule_tick(lamp_pos, 1, TickPriority::Normal, lamp);
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.tick();
     runner.check_block_powered(lamp_pos, false);
 }
 
 test_all_backends!(pending_repeater_pulses_without_input);
-fn pending_repeater_pulses_without_input(setup: Setup) {
+fn pending_repeater_pulses_without_input(config: BackendConfig) {
     let repeater_pos = pos(0, 1, 0);
     let trapdoor_pos = pos(1, 1, 0);
 
@@ -262,7 +262,7 @@ fn pending_repeater_pulses_without_input(setup: Setup) {
     let repeater = world.block(repeater_pos);
     world.schedule_tick(repeater_pos, 1, TickPriority::Higher, repeater);
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(trapdoor_pos, false);
     runner.tick();
     runner.check_block_powered(trapdoor_pos, true);
@@ -271,7 +271,7 @@ fn pending_repeater_pulses_without_input(setup: Setup) {
 }
 
 test_all_backends!(wire_on_wire);
-fn wire_on_wire(setup: Setup) {
+fn wire_on_wire(config: BackendConfig) {
     let lever_pos = pos(0, 1, 0);
     let wire_pos = pos(1, 1, 0);
     let trapdoor_pos = pos(2, 1, 0);
@@ -288,7 +288,7 @@ fn wire_on_wire(setup: Setup) {
     }
     world.set_block(trapdoor_pos, trapdoor());
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.check_block_powered(trapdoor_pos, false);
 
     runner.use_block(lever_pos);

@@ -1,11 +1,11 @@
 use crate::common::*;
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::block_store::BlockStore;
 use mchprs_blocks::blocks::{Block, Comparator, ComparatorMode};
 use mchprs_blocks::{BlockDirection, BlockPos};
 
 test_all_backends!(repeater_t_flip_flop);
-fn repeater_t_flip_flop(setup: Setup) {
+fn repeater_t_flip_flop(config: BackendConfig) {
     // RN -> Repeater North
     // Layout:
     // W RN W
@@ -27,7 +27,7 @@ fn repeater_t_flip_flop(setup: Setup) {
     make_repeater(&mut world, output_pos, 1, BlockDirection::East);
     make_wire(&mut world, pos(2, 1, 2));
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
     runner.use_block(lever_pos);
     runner.check_powered_for(output_pos, false, 2);
 
@@ -43,7 +43,7 @@ fn repeater_t_flip_flop(setup: Setup) {
 }
 
 test_all_backends!(pulse_gen_2t);
-fn pulse_gen_2t(setup: Setup) {
+fn pulse_gen_2t(config: BackendConfig) {
     let output_pos = pos(4, 1, 1);
     let lever_pos = pos(0, 1, 1);
 
@@ -64,7 +64,7 @@ fn pulse_gen_2t(setup: Setup) {
     );
     place_on_block(&mut world, output_pos, trapdoor());
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
 
     runner.use_block(lever_pos);
     runner.check_powered_for(output_pos, false, 1);
@@ -73,7 +73,7 @@ fn pulse_gen_2t(setup: Setup) {
 }
 
 test_all_backends!(pulse_gen_1t);
-fn pulse_gen_1t(setup: Setup) {
+fn pulse_gen_1t(config: BackendConfig) {
     let output_pos = pos(5, 1, 1);
     let lever_pos = pos(0, 1, 1);
 
@@ -96,7 +96,7 @@ fn pulse_gen_1t(setup: Setup) {
     place_on_block(&mut world, pos(4, 1, 1), Block::Sandstone {});
     place_on_block(&mut world, output_pos, trapdoor());
 
-    let mut runner = Runner::new(&world, &setup);
+    let mut runner = Runner::new(&world, &config);
 
     runner.use_block(lever_pos);
     runner.check_powered_for(output_pos, false, 1);

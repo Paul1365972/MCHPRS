@@ -4,10 +4,10 @@ use super::scenario_generator::{self, moment, random_steps};
 use super::world_generator::builder::random_world;
 use super::world_generator::{self, describe_block, position, warm_up};
 use super::Cases;
+use crate::backend_config::BackendConfig;
 use crate::input::World;
 use crate::oracle::trace::{NodeView, PendingTicks, Seen, View};
 use crate::oracle::{Oracle, Step, Verdict};
-use crate::setup::Setup;
 use crate::{Error, Outcome};
 use anyhow::{anyhow, bail, Context};
 use mchprs_blocks::block_store::BlockView;
@@ -25,13 +25,13 @@ use std::mem;
 
 const INTERPRETER: &str = "vanilla";
 /// `reference` simulates every block, so the world it writes back is whole
-const STOPPING_SETUP: &str = "reference";
-const RUNNING_SETUPS: [&str; 2] = ["direct -o", "direct -o -i"];
+const WRITE_BACK_CONFIG: &str = "reference";
+const UNINTERRUPTED_CONFIGS: [&str; 2] = ["direct -o", "direct -o -i"];
 const TICKS: u64 = 80;
 
 type Sounds = Vec<(BlockPos, Sound)>;
 
-struct RunningSetup {
+struct TestRun {
     name: &'static str,
     simulated_world: SimulatedWorld,
 
@@ -45,9 +45,9 @@ struct RunningSetup {
     diverged: Option<String>,
 }
 
-impl RunningSetup {
+impl TestRun {
     fn compile(name: &'static str, world: &World, circuit: &Circuit) -> Result<Self, Error> {
-        let simulated_world = Setup::parse(name)?.simulate(world);
+        let simulated_world = BackendConfig::parse(name)?.simulate(world);
         let mut simulated_world =
             simulated_world.with_context(|| format!("{name} does not compile"))?;
         touch_plates(&mut simulated_world, world, circuit)?;
@@ -55,7 +55,7 @@ impl RunningSetup {
             .ids()
             .filter(|&node| simulated_world.is_current(position(circuit, node)))
             .collect();
-        Ok(RunningSetup {
+        Ok(TestRun {
             name,
             trace: vec![Seen {
                 steps_played: 0,
@@ -152,7 +152,7 @@ impl RunningSetup {
         Ok(())
     }
 
-    fn stop(mut self, world: &World, circuit: &Circuit) -> Result<RunningSetup, Error> {
+    fn stop(mut self, world: &World, circuit: &Circuit) -> Result<TestRun, Error> {
         let pending_ticks = sorted(complete_pending_ticks(
             &mut self.simulated_world,
             self.name,
@@ -165,7 +165,7 @@ impl RunningSetup {
         };
         let mut left = Interpreter::new(blocks, Vec::new());
         write_back.apply(&mut left);
-        self.simulated_world = Setup::parse(INTERPRETER)?.simulate(&left)?;
+        self.simulated_world = BackendConfig::parse(INTERPRETER)?.simulate(&left)?;
         touch_plates(&mut self.simulated_world, world, circuit)?;
         self.interpreter_resumed = true;
         let resumed_ticks = sorted(complete_pending_ticks(
@@ -221,12 +221,12 @@ fn check(
     stopped_after: u64,
 ) -> Result<Verdict, Error> {
     let all_nodes: Vec<NodeId> = circuit.ids().collect();
-    let mut setups = vec![RunningSetup {
+    let mut runs = vec![TestRun {
         stops_after: Some(stopped_after),
-        ..RunningSetup::compile(STOPPING_SETUP, &world, circuit)?
+        ..TestRun::compile(WRITE_BACK_CONFIG, &world, circuit)?
     }];
-    for name in RUNNING_SETUPS {
-        setups.push(RunningSetup::compile(name, &world, circuit)?);
+    for name in UNINTERRUPTED_CONFIGS {
+        runs.push(TestRun::compile(name, &world, circuit)?);
     }
     let seen = |world: &World, steps_played: usize, sounds_of_tick: &[(BlockPos, Sound)]| {
         Ok::<_, Error>(Seen {
@@ -250,9 +250,9 @@ fn check(
                     .map_err(|error| anyhow!("the block at {pos} {error}"))?;
                 sounds_since_tick.extend(world.take_sounds());
                 interpreter_trace.push(seen(&world, steps_played, &[])?);
-                for setup in &mut setups {
-                    setup.simulated_world.apply_input(pos, input)?;
-                    setup.take_sounds();
+                for run in &mut runs {
+                    run.simulated_world.apply_input(pos, input)?;
+                    run.take_sounds();
                 }
             }
             Step::Tick => {
@@ -262,16 +262,16 @@ fn check(
                 let sounds = last_sound_of_each_block(mem::take(&mut sounds_since_tick));
                 interpreter_trace.push(seen(&world, steps_played, &sounds)?);
                 let moment = || moment(circuit, &steps[..=index]);
-                let ticked = setups.into_iter().map(|mut setup| {
-                    setup.simulated_world.run(1)?;
-                    setup.take_sounds();
-                    setup.end_tick(&world, circuit, &sounds, steps_played, moment)?;
-                    match setup.stops_after == Some(tick) {
-                        true => setup.stop(&world, circuit),
-                        false => Ok(setup),
+                let ticked = runs.into_iter().map(|mut run| {
+                    run.simulated_world.run(1)?;
+                    run.take_sounds();
+                    run.end_tick(&world, circuit, &sounds, steps_played, moment)?;
+                    match run.stops_after == Some(tick) {
+                        true => run.stop(&world, circuit),
+                        false => Ok(run),
                     }
                 });
-                setups = ticked.collect::<Result<_, Error>>()?;
+                runs = ticked.collect::<Result<_, Error>>()?;
             }
         }
     }
@@ -280,14 +280,14 @@ fn check(
         verdict.map_err(|illegal| illegal_trace(circuit, observed, steps, seen_by, illegal))
     };
     let mut verdict = judge(&all_nodes, &interpreter_trace, INTERPRETER)?;
-    for setup in &setups {
-        let Some(diverged) = &setup.diverged else {
+    for run in &runs {
+        let Some(diverged) = &run.diverged else {
             continue;
         };
-        let name = setup.name;
+        let name = run.name;
         let differs =
             |illegal| anyhow!("{name} first differs from {INTERPRETER} {diverged}\n{illegal}");
-        if let Verdict::Skipped = judge(&setup.shown_nodes, &setup.trace, name).map_err(differs)? {
+        if let Verdict::Skipped = judge(&run.shown_nodes, &run.trace, name).map_err(differs)? {
             verdict = Verdict::Skipped;
         }
     }

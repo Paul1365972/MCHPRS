@@ -1,7 +1,7 @@
+use crate::backend_config::BackendConfig;
 use crate::dot::Dot;
 use crate::input::{self, Loaded};
 use crate::numbers::{change, counted};
-use crate::setup::Setup;
 use crate::{Error, Outcome};
 use anyhow::Context;
 use mchprs_redpiler::backend::GraphContext;
@@ -68,7 +68,7 @@ impl StageNames {
 
 pub fn command(
     path: &Path,
-    setup: &Setup,
+    config: &BackendConfig,
     circuit: Option<&str>,
     print_after_all: bool,
     dot: bool,
@@ -84,14 +84,14 @@ pub fn command(
     };
     let mut stage_circuits = String::new();
     let mut names = StageNames::default();
-    let (graph, stages) = compile(&input, setup, &mut |stage, graph| {
+    let (graph, stages) = compile(&input, config, &mut |stage, graph| {
         if print_after_all {
             let name = names.next(stage);
             stage_circuits.push_str(&format!("\n{}\n", write(graph, &name)));
         }
     })?;
 
-    let mut ril = format!("# setup: {setup}\n# input: {}", path.display());
+    let mut ril = format!("# backend: {config}\n# input: {}", path.display());
     let name = match &input {
         Loaded::World(_) => circuit_name(path),
         Loaded::Circuit(circuit) => {
@@ -117,12 +117,12 @@ pub fn command(
 
 pub fn compile(
     input: &Loaded,
-    setup: &Setup,
+    config: &BackendConfig,
     inspect: Inspect<'_>,
 ) -> Result<(Graph, Vec<TimedStage>), Error> {
     timed(inspect, |context| match input {
-        Loaded::World(world) => setup.world_graph(world, context),
-        Loaded::Circuit(circuit) => setup.circuit_graph(circuit.graph(), context),
+        Loaded::World(world) => config.world_graph(world, context),
+        Loaded::Circuit(circuit) => config.circuit_graph(circuit.graph(), context),
     })
 }
 

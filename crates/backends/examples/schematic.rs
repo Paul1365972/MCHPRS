@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use mchprs_backends::vanilla::VanillaBackend;
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_blocks::block_store::BlockView;
 use mchprs_blocks::blocks::Block;
 use mchprs_blocks::BlockPos;
@@ -21,17 +21,17 @@ fn main() -> Result<()> {
     let mut world = Interpreter::new(volume, Vec::new());
     settle(&mut world, region, 1000).context("the build never settles")?;
 
-    let vanilla = Setup::new(&VanillaBackend, Default::default());
-    for setup in [vanilla, Setup::parse("direct -o")?] {
-        let mut simulated_world = setup.simulate(&Source::new(&world, region))?;
+    let vanilla = BackendConfig::new(&VanillaBackend, Default::default());
+    for config in [vanilla, BackendConfig::parse("direct -o")?] {
+        let mut simulated_world = config.simulate(&Source::new(&world, region))?;
         simulated_world.apply_input(LEVER, Input::Toggle)?;
         for tick in 1..=2 {
             simulated_world.run(1)?;
             let lit = simulated_world.block(LAMP) == Block::RedstoneLamp { lit: true };
-            println!("{setup}, tick {tick}: lamp lit: {lit}");
+            println!("{config}, tick {tick}: lamp lit: {lit}");
         }
         let (blocks, Readback::Complete(write_back)) = simulated_world.stop()? else {
-            anyhow::bail!("{setup} could not read every component back");
+            anyhow::bail!("{config} could not read every component back");
         };
         let mut resumed = Interpreter::new(blocks, Vec::new());
         write_back.apply(&mut resumed);

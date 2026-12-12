@@ -3,9 +3,9 @@ use super::report::{self, caught, illegal_trace, FailedCase, Failure};
 use super::rng::Rng;
 use super::scenario_generator::{label, moment};
 use super::{Cases, GivenCircuits};
+use crate::backend_config::BackendConfig;
 use crate::oracle::trace::{TraceContents, Tracer};
 use crate::oracle::{Oracle, Verdict};
-use crate::setup::Setup;
 use crate::{Error, Outcome};
 use anyhow::{bail, Context};
 use mchprs_redpiler::circuit::{Circuit, NodeId};
@@ -27,14 +27,14 @@ struct Playing<'a> {
 
 impl<'a> Playing<'a> {
     fn new(
-        setup: &Setup,
+        config: &BackendConfig,
         circuit: &'a Circuit,
         observed: &'a [NodeId],
     ) -> Result<Playing<'a>, Error> {
-        let mut simulation = setup.build_circuit(circuit)?;
+        let mut simulation = config.build_circuit(circuit)?;
         let contents = TraceContents::NodesAndPendingTicks;
         Ok(Playing {
-            name: setup.to_string(),
+            name: config.to_string(),
             tracer: Tracer::new(&mut *simulation, circuit, observed, contents)?,
             simulation,
             reported_states: circuit.initial().states,
@@ -81,8 +81,8 @@ impl<'a> Playing<'a> {
 }
 
 pub fn command(inputs: &[PathBuf], cases: &Cases) -> Outcome {
-    let reference = Setup::reference();
-    let direct = Setup::parse("direct")?;
+    let reference = BackendConfig::reference();
+    let direct = BackendConfig::parse("direct")?;
     let given = GivenCircuits::read(inputs)?;
     report::run(cases, |seed| {
         let mut rng = Rng::new(seed);
@@ -96,17 +96,17 @@ pub fn command(inputs: &[PathBuf], cases: &Cases) -> Outcome {
             }
         };
         caught(|| check(&case, &direct)).map_err(|problem| {
-            let replayed_setups = [&reference, &direct].map(|setup| case.setup(setup));
+            let replayed_configs = [&reference, &direct].map(|config| case.config(config));
             Failure {
                 command,
                 problem,
-                case: FailedCase::Circuit(Box::new(case), replayed_setups),
+                case: FailedCase::Circuit(Box::new(case), replayed_configs),
             }
         })
     })
 }
 
-fn check(case: &CircuitCase, direct: &Setup) -> Result<Verdict, Error> {
+fn check(case: &CircuitCase, direct: &BackendConfig) -> Result<Verdict, Error> {
     let circuit = &case.circuit;
     let all_nodes: Vec<NodeId> = circuit.ids().collect();
     let mut playing = Playing::new(direct, circuit, &all_nodes)?;

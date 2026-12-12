@@ -1,6 +1,6 @@
 use super::advance::{Goal, Progress};
 use crate::player::{PacketSender, Player};
-use mchprs_backends::Setup;
+use mchprs_backends::BackendConfig;
 use mchprs_network::packets::clientbound::{
     CDisplayObjective, CResetScore, CUpdateObjectives, CUpdateScore, ClientBoundPacket,
     ObjectiveNumberFormat,
@@ -26,11 +26,11 @@ const MUTED: &str = "#4B5563";
 pub enum RedpilerStatus {
     Stopped,
     Compiling {
-        setup: Setup,
+        backend: BackendConfig,
         step: Option<CompileStep>,
     },
     Running {
-        setup: Setup,
+        backend: BackendConfig,
     },
 }
 
@@ -163,16 +163,16 @@ fn layout(status: &PlotStatus) -> Vec<Line> {
         RedpilerStatus::Stopped => {
             lines.push(Line::new("Redpiler", colored("● Stopped", LABEL)));
         }
-        RedpilerStatus::Compiling { setup, step } => {
+        RedpilerStatus::Compiling { backend, step } => {
             lines.push(Line::new("Redpiler", colored("● Compiling", BUSY)));
-            push_setup(&mut lines, setup);
+            push_backend(&mut lines, backend);
             if let Some(step) = step {
                 push_step(&mut lines, step);
             }
         }
-        RedpilerStatus::Running { setup } => {
+        RedpilerStatus::Running { backend } => {
             lines.push(Line::new("Redpiler", colored("● Running", GOOD)));
-            push_setup(&mut lines, setup);
+            push_backend(&mut lines, backend);
         }
     }
 
@@ -229,9 +229,9 @@ fn push_probes(lines: &mut Vec<Line>, probes: &[ProbeStatus]) {
     }
 }
 
-fn push_setup(lines: &mut Vec<Line>, setup: &Setup) {
-    lines.push(Line::new("Backend", colored(setup.name(), ACCENT)));
-    let flags = setup.flags().to_string();
+fn push_backend(lines: &mut Vec<Line>, backend: &BackendConfig) {
+    lines.push(Line::new("Backend", colored(backend.name(), ACCENT)));
+    let flags = backend.flags().to_string();
     if !flags.is_empty() {
         lines.push(Line::new("Flags", colored(&flags, ACCENT)));
     }

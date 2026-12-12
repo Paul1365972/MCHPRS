@@ -39,26 +39,26 @@ pub enum ParseError {
 }
 
 #[derive(Clone)]
-pub struct Setup {
+pub struct BackendConfig {
     backend: &'static dyn Backend,
     flags: FlagValues,
 }
 
-impl Setup {
-    pub fn new(backend: &'static dyn Backend, flags: FlagValues) -> Setup {
-        Setup { backend, flags }
+impl BackendConfig {
+    pub fn new(backend: &'static dyn Backend, flags: FlagValues) -> BackendConfig {
+        BackendConfig { backend, flags }
     }
 
-    pub fn parse(text: &str) -> Result<Setup, ParseError> {
-        let (setup, _) = Setup::parse_among(text, &backends(), &[])?;
-        Ok(setup)
+    pub fn parse(text: &str) -> Result<BackendConfig, ParseError> {
+        let (config, _) = BackendConfig::parse_among(text, &backends(), &[])?;
+        Ok(config)
     }
 
     pub fn parse_among(
         text: &str,
         backends: &[&'static dyn Backend],
         host_flags: &[Flag],
-    ) -> Result<(Setup, FlagValues), ParseError> {
+    ) -> Result<(BackendConfig, FlagValues), ParseError> {
         let text = text.trim();
         let (name, flags) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
         let named = backends
@@ -75,7 +75,7 @@ impl Setup {
         let accepted = [backend.flags(), host_flags].concat();
         let mut flags = FlagValues::parse(flags, &accepted)?;
         let host_values = flags.take(host_flags);
-        Ok((Setup::new(backend, flags), host_values))
+        Ok((BackendConfig::new(backend, flags), host_values))
     }
 
     pub fn name(&self) -> &str {
@@ -90,10 +90,10 @@ impl Setup {
         &self.flags
     }
 
-    pub fn with_flags(&self, flags: FlagValues) -> Setup {
+    pub fn with_flags(&self, flags: FlagValues) -> BackendConfig {
         let mut merged = self.flags.clone();
         merged.extend(flags);
-        Setup::new(self.backend, merged)
+        BackendConfig::new(self.backend, merged)
     }
 
     pub fn compile(
@@ -111,7 +111,7 @@ impl Setup {
     }
 }
 
-impl fmt::Display for Setup {
+impl fmt::Display for BackendConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let flags = self.flags.to_string();
         if flags.is_empty() {

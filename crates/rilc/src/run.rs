@@ -1,8 +1,8 @@
+use crate::backend_config::BackendConfig;
 use crate::input::{Loaded, World};
 use crate::numbers::{counted, rate};
 use crate::runner::labelled_graph;
 use crate::scenario::{Scenario, Target};
-use crate::setup::Setup;
 use crate::{Error, Outcome};
 use anyhow::{bail, Context};
 use mchprs_blocks::block_store::BlockView;
@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 pub fn command(
     scenario_path: &Path,
-    setup: &Setup,
+    config: &BackendConfig,
     runs: NonZeroUsize,
     unlimited: Option<Duration>,
     save_outputs: Option<&Path>,
@@ -31,7 +31,7 @@ pub fn command(
     let scenario = Scenario::read(scenario_path)?;
     let input = scenario.read_input()?;
     println!("input: {}", scenario.input.display());
-    println!("setup: {setup}");
+    println!("backend: {config}");
     println!(
         "scenario: {}, {}",
         counted(scenario.steps.len() as u64, "step"),
@@ -44,9 +44,9 @@ pub fn command(
         let shows_outputs = run == runs.get() && save_outputs.is_some();
         let start_time = Instant::now();
         let (timed, outputs) = match &input {
-            Loaded::World(world) => time_world(world, setup, &scenario, unlimited, shows_outputs)?,
+            Loaded::World(world) => time_world(world, config, &scenario, unlimited, shows_outputs)?,
             Loaded::Circuit(circuit) => {
-                time_circuit(circuit, setup, &scenario, unlimited, shows_outputs)?
+                time_circuit(circuit, config, &scenario, unlimited, shows_outputs)?
             }
         };
         let setup_time = timed.started - start_time;
@@ -86,12 +86,12 @@ pub fn seconds(text: &str) -> Result<Duration, String> {
 
 fn time_world(
     world: &World,
-    setup: &Setup,
+    config: &BackendConfig,
     scenario: &Scenario,
     unlimited: Option<Duration>,
     shows_outputs: bool,
 ) -> Result<(Timed, Vec<String>), Error> {
-    let (simulation, layout) = setup.compile(world)?;
+    let (simulation, layout) = config.compile(world)?;
     let running = simulation.start()?;
     let inputs = world_inputs(&layout, scenario)?;
     let (timed, changes) = time(running, &inputs, scenario, unlimited, shows_outputs)?;
@@ -102,12 +102,12 @@ fn time_world(
 
 fn time_circuit(
     circuit: &ast::Circuit,
-    setup: &Setup,
+    config: &BackendConfig,
     scenario: &Scenario,
     unlimited: Option<Duration>,
     shows_outputs: bool,
 ) -> Result<(Timed, Vec<String>), Error> {
-    let (circuit, simulation) = setup.build(labelled_graph(circuit))?;
+    let (circuit, simulation) = config.build(labelled_graph(circuit))?;
     let running = simulation.start()?;
     let inputs = circuit_inputs(&circuit, scenario)?;
     let (timed, changes) = time(running, &inputs, scenario, unlimited, shows_outputs)?;
@@ -203,7 +203,7 @@ fn world_inputs(layout: &Layout, scenario: &Scenario) -> Result<Vec<Option<Block
         let pos = BlockPos::new(x, y, z);
         let port = layout.at(pos).and_then(|component| component.port);
         if port != Some(Role::Input) {
-            let problem = format!("{} is not an input of the setup", action.at);
+            let problem = format!("{} is not an input on this backend", action.at);
             return Err(scenario.step_error(index, problem));
         }
         Ok(Some(pos))
@@ -221,7 +221,7 @@ fn circuit_inputs(circuit: &Circuit, scenario: &Scenario) -> Result<Vec<Option<N
         };
         let mut inputs = circuit.ids().filter(|&id| circuit.node(id).is_input());
         let node = inputs.find(|&id| circuit.node(id).names.contains(label));
-        let problem = || format!("{} is not an input of the setup", action.at);
+        let problem = || format!("{} is not an input on this backend", action.at);
         node.map(Some)
             .ok_or_else(|| scenario.step_error(index, problem()))
     });
@@ -295,8 +295,8 @@ fn median_min_max(values: &mut [f64]) -> [f64; 3] {
 #[cfg(test)]
 mod tests {
     use super::time_circuit;
+    use crate::backend_config::BackendConfig;
     use crate::scenario::{Action, Scenario, Step, Target};
-    use crate::setup::Setup;
     use mchprs_redstone::input::Input;
     use mchprs_ril::Module;
 
@@ -318,8 +318,8 @@ mod tests {
                 ticks: 2,
             }],
         };
-        let setup = Setup::parse("direct").expect("direct is a setup");
-        let timed = time_circuit(&module.circuits()[0], &setup, &scenario, None, true);
+        let config = BackendConfig::parse("direct").expect("direct is a backend");
+        let timed = time_circuit(&module.circuits()[0], &config, &scenario, None, true);
         let (_, outputs) = timed.expect("the circuit runs");
         assert_eq!(outputs, ["%lamp power 15"]);
     }
