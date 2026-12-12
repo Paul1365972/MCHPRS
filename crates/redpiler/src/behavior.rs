@@ -25,12 +25,12 @@ impl InputStrengths {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pending {
     None,
-    DueThisTick,
+    ThisTick,
     Later,
 }
 
 impl Pending {
-    pub const ALL: [Pending; 3] = [Pending::None, Pending::DueThisTick, Pending::Later];
+    pub const ALL: [Pending; 3] = [Pending::None, Pending::ThisTick, Pending::Later];
 }
 
 impl Node {
@@ -234,7 +234,7 @@ impl AcceptedInput {
                     (false, Pending::None) => {
                         Outcome::scheduled(pressed, press_ticks.into(), attached::BUTTON_PRIORITY)
                     }
-                    (false, Pending::DueThisTick | Pending::Later) => Outcome::of(pressed),
+                    (false, Pending::ThisTick | Pending::Later) => Outcome::of(pressed),
                 }
             }
             AcceptedInput::Touch(touched) => touch(state, touched, pending),
@@ -257,7 +257,7 @@ fn touch(state: NodeState, plate_touched: bool, pending: Pending) -> Outcome {
     };
     match pending {
         Pending::None => Outcome::scheduled(pressed, plate::PRESS_TICKS, plate::RECHECK_PRIORITY),
-        Pending::DueThisTick | Pending::Later => Outcome::of(pressed),
+        Pending::ThisTick | Pending::Later => Outcome::of(pressed),
     }
 }
 

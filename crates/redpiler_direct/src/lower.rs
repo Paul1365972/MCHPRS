@@ -56,6 +56,6 @@ fn lower_node(circuit: &Circuit, id: NodeId) -> Result<Node, CompileError> {
         state: node.state,
         changed: false,
         played_note: false,
-        due_tick: None,
+        scheduled_tick: None,
     })
 }

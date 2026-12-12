@@ -15,7 +15,7 @@ pub struct Watching {
     nodes: Vec<WatchedNode>,
     breakpoints: Breakpoints<NodeId>,
     noticed: Vec<u32>,
-    due: Vec<usize>,
+    to_check: Vec<usize>,
 }
 
 impl Watching {
@@ -33,7 +33,7 @@ impl Watching {
             nodes: Vec::new(),
             breakpoints: Breakpoints::default(),
             noticed: Vec::new(),
-            due: Vec::new(),
+            to_check: Vec::new(),
         };
         let bit_nodes = watch.breakpoints.iter().flat_map(|breakpoint| {
             breakpoint.bits.iter().filter_map(|&bit| match bit {
@@ -78,12 +78,12 @@ impl Watching {
     pub fn end_tick(&mut self, tick: u64, nodes: &Nodes) -> Option<Hit> {
         for index in self.noticed.drain(..) {
             let watched = &self.nodes[index as usize];
-            self.due.extend_from_slice(&watched.breakpoints);
+            self.to_check.extend_from_slice(&watched.breakpoints);
         }
-        self.due.sort_unstable();
-        self.due.dedup();
+        self.to_check.sort_unstable();
+        self.to_check.dedup();
         let mut hit = None;
-        for index in self.due.drain(..) {
+        for index in self.to_check.drain(..) {
             let fired = self.breakpoints.fire(index, tick, powered(nodes));
             hit = hit.or(fired);
         }

@@ -295,5 +295,5 @@ fn schedule_tick(
     delay: u32,
     priority: TickPriority,
 ) {
-    node.due_tick = Some(scheduler.schedule_tick(slot, delay, priority));
+    node.scheduled_tick = Some(scheduler.schedule_tick(slot, delay, priority));
 }

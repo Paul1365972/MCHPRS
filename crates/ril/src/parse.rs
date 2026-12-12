@@ -234,18 +234,18 @@ impl Parser<'_> {
     }
 
     fn check_orders(&mut self, ticks: &[Option<Tick>]) -> Parsed<()> {
-        let mut due_together: FxHashMap<PendingTick, Vec<Option<usize>>> = FxHashMap::default();
+        let mut same_tick: FxHashMap<PendingTick, Vec<Option<usize>>> = FxHashMap::default();
         for tick in ticks.iter().flatten() {
-            due_together.entry(tick.tick).or_default().push(tick.order);
+            same_tick.entry(tick.tick).or_default().push(tick.order);
         }
         for tick in ticks.iter().flatten() {
-            let orders = &due_together[&tick.tick];
+            let orders = &same_tick[&tick.tick];
             let message = match tick.order {
                 None if orders.len() > 1 => {
-                    "ticks due together with the same priority need an order".to_owned()
+                    "ticks scheduled for one redstone tick and priority need an order".to_owned()
                 }
                 Some(_) if orders.len() == 1 => {
-                    "an order needs another tick due together with the same priority".to_owned()
+                    "an order needs another tick for the same redstone tick and priority".to_owned()
                 }
                 Some(order) if orders.iter().filter(|&&other| other == Some(order)).count() > 1 => {
                     format!("duplicate order {order}")

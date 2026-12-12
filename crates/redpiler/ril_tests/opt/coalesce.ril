@@ -37,7 +37,7 @@ test(@self_loop_input) circuit @self_loop {
   %lamp_reader = lamp(powered)
 }
 
-# The middle torch feeds the other two and is due together with them, so the two may as well tick
+# The middle torch feeds the other two and is scheduled together with them, so the two may as well tick
 # one right after the other
 circuit @input_ticks_between_input {
   %lever = lever(powered) -> [%torch_a:0, %torch_x:0, %torch_b:0]
@@ -91,7 +91,7 @@ test(@analog_reader_input) circuit @analog_reader {
 }
 
 # Another torch ticks between the two identical ones and changes a lamp one of them feeds. The
-# three are due together, so the two may as well tick one right after the other
+# three are scheduled together, so the two may as well tick one right after the other
 circuit @tick_between_input {
   %lever = lever(powered) -> [%torch_a:0, %torch_x:0, %torch_b:0]
   %other = lever -> [%torch_x:0]

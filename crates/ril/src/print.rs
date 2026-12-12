@@ -29,17 +29,17 @@ pub struct TickOrders(FxHashMap<NodeIdx, usize>);
 
 impl TickOrders {
     pub fn new(graph: &Graph) -> TickOrders {
-        let mut due_together: FxHashMap<PendingTick, Vec<(usize, NodeIdx)>> = FxHashMap::default();
+        let mut same_tick: FxHashMap<PendingTick, Vec<(usize, NodeIdx)>> = FxHashMap::default();
         for node in graph.node_indices() {
             if let Some(queued) = graph[node].pending_tick {
-                due_together
+                same_tick
                     .entry(queued.tick)
                     .or_default()
                     .push((queued.order, node));
             }
         }
         let mut orders = FxHashMap::default();
-        for mut group in due_together.into_values().filter(|group| group.len() > 1) {
+        for mut group in same_tick.into_values().filter(|group| group.len() > 1) {
             group.sort();
             for (order, (_, node)) in (1..).zip(group) {
                 orders.insert(node, order);

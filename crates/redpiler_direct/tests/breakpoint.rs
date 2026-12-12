@@ -8,7 +8,7 @@ use mchprs_simulation::ticks::{Ran, Stop};
 use mchprs_simulation::watch::{Bit, Breakpoint, BreakpointId, Condition, Hit, Watch};
 
 #[test]
-fn breakpoint_stops_after_every_due_node_has_ticked() {
+fn breakpoint_stops_at_the_end_of_the_redstone_tick() {
     let mut graph = Graph::default();
     for (order, delay) in [1, 1, 2].into_iter().enumerate() {
         graph.add_node(Node {

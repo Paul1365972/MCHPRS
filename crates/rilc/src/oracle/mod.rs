@@ -210,31 +210,31 @@ impl<'a> Oracle<'a> {
     fn after_priority(&self, runs: Vec<Run>, priority: TickPriority) -> Option<Vec<Run>> {
         let mut unfinished: Vec<(Run, Vec<Batch>)> = Vec::new();
         for mut run in runs {
-            let due = run.engine.take_due(priority);
-            unfinished.push((run, due.into_iter().map(sorted).collect()));
+            let batches = run.engine.take_ready_batches(priority);
+            unfinished.push((run, batches.into_iter().map(sorted).collect()));
         }
         let mut followed = FxHashSet::default();
         let mut finished = Vec::new();
-        while let Some((mut run, mut due)) = unfinished.pop() {
-            due.retain(|batch| !batch.is_empty());
-            let Some(batch) = due.first() else {
+        while let Some((mut run, mut batches)) = unfinished.pop() {
+            batches.retain(|batch| !batch.is_empty());
+            let Some(batch) = batches.first() else {
                 finished.push(run);
                 continue;
             };
-            if !followed.insert((run.key(), due.clone())) {
+            if !followed.insert((run.key(), batches.clone())) {
                 continue;
             }
             if followed.len() > STATE_BUDGET {
                 return None;
             }
             for (index, &node) in batch.iter().enumerate() {
-                let mut still_due = due.clone();
-                still_due[0].remove(index);
+                let mut remaining = batches.clone();
+                remaining[0].remove(index);
                 for order in &self.delivery_orders[node.index()] {
                     let mut run = run.clone();
                     run.engine.tick_node(node, order);
                     run.record_played_notes();
-                    unfinished.push((run, still_due.clone()));
+                    unfinished.push((run, remaining.clone()));
                 }
             }
         }

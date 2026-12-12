@@ -10,8 +10,8 @@ impl DirectEngine {
     #[inline(never)]
     pub fn tick_node<const WATCHED: bool>(&mut self, slot: Slot) {
         let node = &mut self.nodes[slot];
-        if node.due_tick == Some(self.scheduler.current_tick()) {
-            node.due_tick = None;
+        if node.scheduled_tick == Some(self.scheduler.current_tick()) {
+            node.scheduled_tick = None;
         }
 
         match node.kind {

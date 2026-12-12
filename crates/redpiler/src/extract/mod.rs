@@ -89,7 +89,7 @@ pub fn extract(source: &Source<'_>, options: &ExtractOptions) -> Result<Graph, E
         }
         node.pending_tick = Some(QueuedTick {
             tick: PendingTick {
-                // A tick that is due but has not run runs in the next tick.
+                // A tick with no ticks left has not run yet and runs in the next tick.
                 delay: tick.ticks_left.max(1),
                 priority: tick.priority,
             },

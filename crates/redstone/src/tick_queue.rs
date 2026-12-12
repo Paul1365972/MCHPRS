@@ -91,14 +91,14 @@ impl TickEntry {
 #[derive(Debug, Clone, Default)]
 pub struct TickQueue {
     entries: Vec<TickEntry>,
-    due: VecDeque<TickEntry>,
+    ready: VecDeque<TickEntry>,
 }
 
 impl TickQueue {
     pub fn new(entries: Vec<TickEntry>) -> TickQueue {
         TickQueue {
             entries,
-            due: VecDeque::new(),
+            ready: VecDeque::new(),
         }
     }
 
@@ -115,7 +115,7 @@ impl TickQueue {
     }
 
     pub fn is_pending(&self, pos: BlockPos, block: Block) -> bool {
-        let mut entries = self.due.iter().chain(&self.entries);
+        let mut entries = self.ready.iter().chain(&self.entries);
         entries.any(|entry| entry.pos == pos && entry.is_for(block))
     }
 
@@ -133,14 +133,14 @@ impl TickQueue {
         for entry in &mut self.entries {
             entry.ticks_left = entry.ticks_left.saturating_sub(1);
         }
-        let due_len = self.entries.partition_point(|entry| entry.ticks_left == 0);
-        self.due.extend(self.entries.drain(..due_len));
+        let ready_len = self.entries.partition_point(|entry| entry.ticks_left == 0);
+        self.ready.extend(self.entries.drain(..ready_len));
     }
 }
 
 pub fn run_scheduled_ticks(world: &mut impl RedstoneWorld) {
     world.redstone().ticks.advance();
-    while let Some(entry) = world.redstone().ticks.due.pop_front() {
+    while let Some(entry) = world.redstone().ticks.ready.pop_front() {
         let block = world.block(entry.pos);
         if entry.is_for(block) {
             behavior::tick(world, entry.pos, block);

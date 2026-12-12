@@ -158,20 +158,20 @@ pub struct Node {
     pub state: NodeState,
     pub changed: bool,
     pub played_note: bool,
-    pub due_tick: Option<u32>,
+    pub scheduled_tick: Option<u32>,
 }
 
 const _: () = assert!(size_of::<Node>() == 64);
 
 impl Node {
     pub fn has_pending_tick(&self) -> bool {
-        self.due_tick.is_some()
+        self.scheduled_tick.is_some()
     }
 
     pub fn pending(&self, tick: u32) -> Pending {
-        match self.due_tick {
+        match self.scheduled_tick {
             None => Pending::None,
-            Some(due) if due == tick => Pending::DueThisTick,
+            Some(scheduled) if scheduled == tick => Pending::ThisTick,
             Some(_) => Pending::Later,
         }
     }

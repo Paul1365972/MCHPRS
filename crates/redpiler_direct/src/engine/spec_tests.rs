@@ -89,9 +89,9 @@ fn set_up(
     node.state.repeater_locked = state.repeater_locked;
     node.default_inputs = input(inputs.default);
     node.side_inputs = input(inputs.side);
-    node.due_tick = match pending {
+    node.scheduled_tick = match pending {
         Pending::None => None,
-        Pending::DueThisTick => Some(tick),
+        Pending::ThisTick => Some(tick),
         Pending::Later => Some(tick + 1),
     };
     slot
@@ -119,7 +119,7 @@ fn repeaters_torches_and_comparators_update_and_tick_as_the_spec_says() {
                     let case = format!("{kind:?} in {state:?} with {inputs:?}, {pending:?}");
                     assert_eq!(result(&engine, slot), spec, "{case}");
                 }
-                let slot = set_up(&mut engine, state, inputs, Pending::DueThisTick);
+                let slot = set_up(&mut engine, state, inputs, Pending::ThisTick);
                 engine.tick_node::<false>(slot);
                 let spec = expected(kind.tick(state, inputs));
                 let case = format!("tick of {kind:?} in {state:?} with {inputs:?}");

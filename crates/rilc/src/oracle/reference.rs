@@ -124,8 +124,8 @@ pub struct ReferenceEngine {
     input_kinds: Arc<InputKinds>,
     states: Vec<NodeState>,
     input_link_strengths: Vec<Vec<SignalStrength>>,
-    due_ticks: Vec<Option<u64>>,
-    queues_by_due_tick: Queues,
+    scheduled_ticks: Vec<Option<u64>>,
+    queues_by_tick: Queues,
     /// The queues whose last batch takes the next tick scheduled into them
     batching_queues: Vec<(u64, TickPriority)>,
     tick: u64,
@@ -148,8 +148,8 @@ impl ReferenceEngine {
             circuit: Arc::new(circuit.clone()),
             input_kinds: Arc::new(circuit.input_kinds()),
             input_link_strengths,
-            due_ticks: vec![None; circuit.len()],
-            queues_by_due_tick: BTreeMap::new(),
+            scheduled_ticks: vec![None; circuit.len()],
+            queues_by_tick: BTreeMap::new(),
             batching_queues: Vec::new(),
             tick: 0,
             changed: vec![false; circuit.len()],
@@ -164,20 +164,20 @@ impl ReferenceEngine {
     }
 
     /// A tick is `start_tick`, then for each priority of [`TickPriority::ALL`] in turn one
-    /// `tick_node` per node of `take_due`.
+    /// `tick_node` per node of `take_ready_batches`.
     pub(super) fn start_tick(&mut self) {
         self.tick += 1;
     }
 
-    pub(super) fn take_due(&mut self, priority: TickPriority) -> Vec<Batch> {
-        self.queues_by_due_tick
+    pub(super) fn take_ready_batches(&mut self, priority: TickPriority) -> Vec<Batch> {
+        self.queues_by_tick
             .remove(&(self.tick, priority))
             .unwrap_or_default()
     }
 
     /// Equal for engines whose pending ticks run in the same orders
     pub(super) fn queues(&self) -> Queues {
-        let mut queues = self.queues_by_due_tick.clone();
+        let mut queues = self.queues_by_tick.clone();
         for batch in queues.values_mut().flatten() {
             batch.sort_unstable();
         }
@@ -185,10 +185,10 @@ impl ReferenceEngine {
     }
 
     pub fn complete_snapshot(&self) -> Snapshot {
-        let queues = self.queues_by_due_tick.iter();
-        let pending_ticks = queues.flat_map(|(&(due, priority), batches)| {
+        let queues = self.queues_by_tick.iter();
+        let pending_ticks = queues.flat_map(|(&(scheduled, priority), batches)| {
             let tick = PendingTick {
-                delay: u32::try_from(due - self.tick).expect("delays fit u32"),
+                delay: u32::try_from(scheduled - self.tick).expect("delays fit u32"),
                 priority,
             };
             batches.iter().flatten().map(move |&node| (node, tick))
@@ -203,15 +203,15 @@ impl ReferenceEngine {
     pub(super) fn run_pending_as(&mut self, seen: &PendingTicks) -> bool {
         let mut seen_queues = Queues::new();
         for &(node, tick) in seen.iter() {
-            let due = self.tick + u64::from(tick.delay);
-            let queue = seen_queues.entry((due, tick.priority));
+            let scheduled = self.tick + u64::from(tick.delay);
+            let queue = seen_queues.entry((scheduled, tick.priority));
             queue.or_default().push(vec![node]);
         }
-        let mut queues = self.queues_by_due_tick.values().zip(seen_queues.values());
-        let may_run = self.queues_by_due_tick.keys().eq(seen_queues.keys())
+        let mut queues = self.queues_by_tick.values().zip(seen_queues.values());
+        let may_run = self.queues_by_tick.keys().eq(seen_queues.keys())
             && queues.all(|(batches, order)| keeps_batch_order(order, batches));
         if may_run {
-            self.queues_by_due_tick = seen_queues;
+            self.queues_by_tick = seen_queues;
         }
         may_run
     }
@@ -222,8 +222,8 @@ impl ReferenceEngine {
         node: NodeId,
         order: impl IntoIterator<Item = impl Borrow<Delivery>>,
     ) {
-        if self.due_ticks[node.index()] == Some(self.tick) {
-            self.due_ticks[node.index()] = None;
+        if self.scheduled_ticks[node.index()] == Some(self.tick) {
+            self.scheduled_ticks[node.index()] = None;
         }
         let kind = self.circuit.node(node).kind;
         let ticked = kind.tick(self.states[node.index()], self.inputs(node));
@@ -250,17 +250,17 @@ impl ReferenceEngine {
     }
 
     fn pending(&self, node: NodeId) -> Pending {
-        match self.due_ticks[node.index()] {
+        match self.scheduled_ticks[node.index()] {
             None => Pending::None,
-            Some(due) if due == self.tick => Pending::DueThisTick,
+            Some(scheduled) if scheduled == self.tick => Pending::ThisTick,
             Some(_) => Pending::Later,
         }
     }
 
     fn schedule(&mut self, node: NodeId, tick: PendingTick) {
-        let due = self.tick + u64::from(tick.delay);
-        let queue = (due, tick.priority);
-        let batches = self.queues_by_due_tick.entry(queue).or_default();
+        let scheduled = self.tick + u64::from(tick.delay);
+        let queue = (scheduled, tick.priority);
+        let batches = self.queues_by_tick.entry(queue).or_default();
         match batches.last_mut() {
             Some(batch) if self.batching_queues.contains(&queue) => batch.push(node),
             _ => {
@@ -268,7 +268,7 @@ impl ReferenceEngine {
                 self.batching_queues.push(queue);
             }
         }
-        self.due_ticks[node.index()] = Some(due);
+        self.scheduled_ticks[node.index()] = Some(scheduled);
     }
 
     fn set(&mut self, node: NodeId, outcome: Outcome) {
@@ -327,7 +327,7 @@ impl ReferenceEngine {
         let circuit = Arc::clone(&self.circuit);
         self.start_tick();
         for priority in TickPriority::ALL {
-            for node in self.take_due(priority).into_iter().flatten() {
+            for node in self.take_ready_batches(priority).into_iter().flatten() {
                 let outputs = circuit.outputs(node).iter().copied();
                 self.tick_node(node, outputs.map(Delivery::of));
             }
@@ -335,7 +335,7 @@ impl ReferenceEngine {
     }
 
     fn is_idle(&self) -> bool {
-        self.queues_by_due_tick.is_empty()
+        self.queues_by_tick.is_empty()
     }
 }
 
