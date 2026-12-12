@@ -217,7 +217,7 @@ fn circuit_inputs(circuit: &Circuit, script: &Script) -> Result<Vec<Option<NodeI
             return Ok(None);
         };
         let Target::Name(label) = &action.at else {
-            return Err(script.step_error(index, "a circuit's inputs are labels like %name"));
+            return Err(script.step_error(index, "a circuit's inputs are labels like \"reset\""));
         };
         let mut inputs = circuit.ids().filter(|&id| circuit.node(id).is_input());
         let node = inputs.find(|&id| circuit.node(id).names.contains(label));
