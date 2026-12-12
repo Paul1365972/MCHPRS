@@ -34,7 +34,7 @@ pub enum AdvanceError {
     #[error("The plot can't advance while Redpiler compiles.")]
     Compiling,
     #[error("The {0} backend can't tell when the plot has settled.")]
-    Unsettling(String),
+    SettlingUnsupported(String),
 }
 
 struct AdvanceRequest {
@@ -109,9 +109,9 @@ impl Plot {
             return Err(AdvanceError::Compiling);
         }
         if goal == Goal::Settled
-            && let Some(backend) = self.simulation.unsettling_backend()
+            && let Some(backend) = self.simulation.backend_without_settling()
         {
-            return Err(AdvanceError::Unsettling(backend.to_owned()));
+            return Err(AdvanceError::SettlingUnsupported(backend.to_owned()));
         }
         self.advances.sent.push_back(AdvanceRequest {
             goal,

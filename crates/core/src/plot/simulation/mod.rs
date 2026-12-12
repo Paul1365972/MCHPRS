@@ -49,7 +49,7 @@ impl PlotSimulation {
         }
     }
 
-    pub(super) fn unsettling_backend(&self) -> Option<&str> {
+    pub(super) fn backend_without_settling(&self) -> Option<&str> {
         match self {
             PlotSimulation::Compiled(compiled) if !compiled.capabilities.settling => {
                 Some(compiled.setup.name())
