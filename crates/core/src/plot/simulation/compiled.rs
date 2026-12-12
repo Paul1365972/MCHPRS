@@ -11,7 +11,7 @@ use mchprs_simulation::backend::CompileError;
 use mchprs_simulation::block_changes::BlockChanges;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::ticks::SimulationError;
-use mchprs_simulation::{Blocks, Command, Event, Update, View};
+use mchprs_simulation::{Blocks, ChangeScope, Command, Event, Update};
 use rustc_hash::FxHashSet;
 use std::collections::HashSet;
 use std::mem;
@@ -63,14 +63,14 @@ impl Plot {
         let PlotSimulation::Compiled(compiled) = &mut self.simulation else {
             return;
         };
-        compiled.simulation.send(Command::Show(View::All));
+        compiled.simulation.send(Command::Show(ChangeScope::All));
         loop {
             let PlotSimulation::Compiled(compiled) = &mut self.simulation else {
                 return;
             };
             match compiled.simulation.wait() {
                 Ok(update) => {
-                    let shown = update.events.contains(&Event::Shown(View::All));
+                    let shown = update.events.contains(&Event::Shown(ChangeScope::All));
                     self.apply_update(update);
                     if shown {
                         return;
@@ -233,7 +233,7 @@ impl Plot {
         let ran = update.ticks.saturating_sub(compiled.ticks);
         compiled.ticks = update.ticks;
         compiled.behind = update.behind;
-        if update.events.contains(&Event::Shown(View::Observed)) {
+        if update.events.contains(&Event::Shown(ChangeScope::Observed)) {
             compiled.observing = false;
         }
         let start_tick = compiled.start_tick;

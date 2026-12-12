@@ -4,7 +4,7 @@ use crate::handle::{self, Request, Updates};
 use crate::input::DriveError;
 use crate::schedule::{Chunk, Schedule};
 use crate::ticks::SimulationError;
-use crate::{Command, Event, Running, Simulation, Space, Update, View};
+use crate::{ChangeScope, Command, Event, Running, Simulation, Space, Update};
 use std::mem;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Instant;
@@ -93,16 +93,16 @@ impl<S: Space> Stepper<S> {
             Command::Drive(at, input) => match self.simulation.drive(at, input) {
                 Ok(()) => {
                     self.simulation
-                        .show(View::Observed, &mut self.pending.changes)?;
+                        .show(ChangeScope::Observed, &mut self.pending.changes)?;
                     self.landed = true;
                 }
                 Err(DriveError::Refused(error)) => events.push(Event::Refused(at, error)),
                 Err(DriveError::Simulation(error)) => return Err(error),
             },
             Command::Watch(watch) => self.simulation.watch(watch)?,
-            Command::Show(view) => {
-                self.simulation.show(view, &mut self.pending.changes)?;
-                events.push(Event::Shown(view));
+            Command::Show(scope) => {
+                self.simulation.show(scope, &mut self.pending.changes)?;
+                events.push(Event::Shown(scope));
             }
         }
         Ok(())

@@ -15,7 +15,7 @@ use mchprs_ril::{ast, component};
 use mchprs_simulation::component::strength_at;
 use mchprs_simulation::ports::Role;
 use mchprs_simulation::simulated_world::SimulatedWorld;
-use mchprs_simulation::{Simulation, View};
+use mchprs_simulation::{ChangeScope, Simulation};
 use rustc_hash::FxHashSet;
 use std::mem;
 
@@ -212,7 +212,7 @@ impl CircuitRun {
 
     fn show(&mut self) -> Result<(), Error> {
         let mut changes = Changes::default();
-        self.simulation.show(View::Observed, &mut changes)?;
+        self.simulation.show(ChangeScope::Observed, &mut changes)?;
         for (node, state) in changes.states {
             self.states[node.index()] = state;
         }

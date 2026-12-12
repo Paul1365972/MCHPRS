@@ -14,7 +14,7 @@ use mchprs_ril::ast;
 use mchprs_simulation::component::strength_at;
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::ports::Role;
-use mchprs_simulation::{Command, Event, Run, Running, Space, Update, View};
+use mchprs_simulation::{ChangeScope, Command, Event, Run, Running, Space, Update};
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -145,8 +145,12 @@ fn time<S: Space>(
             let start = Instant::now();
             running.send(Command::Run(Run::Unlimited));
             thread::sleep(duration);
-            running.send(Command::Show(View::Observed));
-            let update = wait_for(&mut *running, Event::Shown(View::Observed), &mut shown)?;
+            running.send(Command::Show(ChangeScope::Observed));
+            let update = wait_for(
+                &mut *running,
+                Event::Shown(ChangeScope::Observed),
+                &mut shown,
+            )?;
             let elapsed = start.elapsed();
             running.send(Command::Pause);
             Some((update.ticks.saturating_sub(scenario.ticks()), elapsed))
@@ -154,8 +158,8 @@ fn time<S: Space>(
         None => None,
     };
     if shows_outputs {
-        running.send(Command::Show(View::All));
-        wait_for(&mut *running, Event::Shown(View::All), &mut shown)?;
+        running.send(Command::Show(ChangeScope::All));
+        wait_for(&mut *running, Event::Shown(ChangeScope::All), &mut shown)?;
     }
     let timed = Timed {
         started,

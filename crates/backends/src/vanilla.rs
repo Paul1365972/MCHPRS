@@ -20,7 +20,7 @@ use mchprs_simulation::stepper;
 use mchprs_simulation::ticks::{run_until_hit, settle_until_hit, Ran, SimulationError};
 use mchprs_simulation::watch::{Breakpoints, Hit, Watch};
 use mchprs_simulation::write_back::WriteBack;
-use mchprs_simulation::{Blocks, Capabilities, End, Running, Simulation, View};
+use mchprs_simulation::{Blocks, Capabilities, ChangeScope, End, Running, Simulation};
 use mchprs_syntax::flag::{Flag, FlagValues};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -218,7 +218,7 @@ impl Simulation<Blocks> for VanillaSimulation {
         Ok(())
     }
 
-    fn show(&mut self, _: View, changes: &mut BlockChanges) -> Result<(), SimulationError> {
+    fn show(&mut self, _: ChangeScope, changes: &mut BlockChanges) -> Result<(), SimulationError> {
         self.interpreter.blocks_mut().show(changes);
         changes.sounds.extend(self.interpreter.take_sounds());
         Ok(())
@@ -237,7 +237,7 @@ impl Simulation<Blocks> for VanillaSimulation {
     fn stop(mut self: Box<Self>) -> Result<End<Blocks>, SimulationError> {
         noteblock::run_block_events(&mut self.interpreter);
         let mut changes = BlockChanges::default();
-        self.show(View::All, &mut changes)?;
+        self.show(ChangeScope::All, &mut changes)?;
         Ok(End {
             changes,
             state: Readback::Complete(WriteBack {

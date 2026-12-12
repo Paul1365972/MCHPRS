@@ -59,8 +59,9 @@ pub trait Simulation<S: Space>: Send {
 
     fn watch(&mut self, watch: Watch<S::Address>) -> Result<(), SimulationError>;
 
-    /// Appends what `view` asks for.
-    fn show(&mut self, view: View, changes: &mut S::Changes) -> Result<(), SimulationError>;
+    /// Appends what `scope` asks for.
+    fn show(&mut self, scope: ChangeScope, changes: &mut S::Changes)
+        -> Result<(), SimulationError>;
 
     /// The whole state it reached, read without changing anything.
     fn read(&mut self) -> Result<Readback<S::State>, SimulationError>;
@@ -125,7 +126,7 @@ pub enum Command<A> {
     Drive(A, Input),
     Watch(Watch<A>),
     /// Answered by one update, read at one tick boundary.
-    Show(View),
+    Show(ChangeScope),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +142,7 @@ pub enum Run {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum View {
+pub enum ChangeScope {
     /// What is observed and changed since it was last shown.
     Observed,
     /// Everything that changed since it was last shown, as far as the backend can read it.
@@ -192,5 +193,5 @@ pub enum Event<A> {
     /// The input at this address was not applied.
     Refused(A, InputError),
     /// This update answers a `Show`.
-    Shown(View),
+    Shown(ChangeScope),
 }

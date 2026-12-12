@@ -18,7 +18,7 @@ use mchprs_simulation::readback::Readback;
 use mchprs_simulation::stepper;
 use mchprs_simulation::ticks::{settle_until_hit, Ran, SimulationError};
 use mchprs_simulation::watch::Watch;
-use mchprs_simulation::{Blocks, Capabilities, End, Running, Simulation, View};
+use mchprs_simulation::{Blocks, Capabilities, ChangeScope, End, Running, Simulation};
 use mchprs_syntax::flag::{Flag, FlagValues};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -378,9 +378,9 @@ impl Simulation<Nodes> for ReferenceEngine {
         Ok(())
     }
 
-    fn show(&mut self, view: View, changes: &mut Changes) -> Result<(), SimulationError> {
+    fn show(&mut self, scope: ChangeScope, changes: &mut Changes) -> Result<(), SimulationError> {
         for node in self.circuit.ids() {
-            if view == View::Observed && !self.circuit.node(node).observed {
+            if scope == ChangeScope::Observed && !self.circuit.node(node).observed {
                 continue;
             }
             if mem::take(&mut self.changed[node.index()]) {
@@ -399,7 +399,7 @@ impl Simulation<Nodes> for ReferenceEngine {
 
     fn stop(mut self: Box<Self>) -> Result<End<Nodes>, SimulationError> {
         let mut changes = Changes::default();
-        self.show(View::Observed, &mut changes)?;
+        self.show(ChangeScope::Observed, &mut changes)?;
         Ok(End {
             changes,
             state: Readback::Complete(self.complete_snapshot()),

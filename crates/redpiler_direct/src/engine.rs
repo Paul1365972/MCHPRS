@@ -19,7 +19,7 @@ use mchprs_simulation::readback::Readback;
 use mchprs_simulation::stepper;
 use mchprs_simulation::ticks::{run_until_hit, settle_until_hit, Ran, SimulationError, Stop};
 use mchprs_simulation::watch::{Hit, Watch};
-use mchprs_simulation::{Capabilities, End, Running, Simulation, View};
+use mchprs_simulation::{Capabilities, ChangeScope, End, Running, Simulation};
 use std::mem;
 use watching::Watching;
 
@@ -239,11 +239,11 @@ impl Simulation<nodes::Nodes> for DirectEngine {
         Ok(())
     }
 
-    fn show(&mut self, view: View, changes: &mut Changes) -> Result<(), SimulationError> {
+    fn show(&mut self, scope: ChangeScope, changes: &mut Changes) -> Result<(), SimulationError> {
         let all: Vec<Slot>;
-        let slots = match view {
-            View::Observed => &self.observed_nodes[..],
-            View::All => {
+        let slots = match scope {
+            ChangeScope::Observed => &self.observed_nodes[..],
+            ChangeScope::All => {
                 all = (0..self.nodes.inner().len())
                     .map(|index| self.nodes.get(index))
                     .collect();
@@ -276,7 +276,7 @@ impl Simulation<nodes::Nodes> for DirectEngine {
 
     fn stop(mut self: Box<Self>) -> Result<End<nodes::Nodes>, SimulationError> {
         let mut changes = Changes::default();
-        self.show(View::Observed, &mut changes)?;
+        self.show(ChangeScope::Observed, &mut changes)?;
         Ok(End {
             changes,
             state: self.read()?,

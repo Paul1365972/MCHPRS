@@ -13,7 +13,7 @@ use mchprs_simulation::layout::Layout;
 use mchprs_simulation::ports::Role;
 use mchprs_simulation::schedule::Schedule;
 use mchprs_simulation::watch::Watch;
-use mchprs_simulation::{Blocks, Capabilities, Command, Event, Run, Running, View};
+use mchprs_simulation::{Blocks, Capabilities, ChangeScope, Command, Event, Run, Running};
 use rustc_hash::FxHashSet;
 use std::mem;
 use std::sync::Arc;
@@ -116,7 +116,7 @@ impl Compiled {
 
     fn observe(&mut self) {
         if !self.observing {
-            self.simulation.send(Command::Show(View::Observed));
+            self.simulation.send(Command::Show(ChangeScope::Observed));
             self.observing = true;
         }
     }

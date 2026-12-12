@@ -50,7 +50,7 @@ impl GraphRunning {
                     Event::Refused(node, error) => {
                         Event::Refused(self.blocks.position(node)?, error)
                     }
-                    Event::Shown(view) => Event::Shown(view),
+                    Event::Shown(scope) => Event::Shown(scope),
                 })
             }));
         }
@@ -77,7 +77,7 @@ impl Running<Blocks> for GraphRunning {
                 None => return self.refused.push(pos),
             },
             Command::Watch(watch) => Command::Watch(self.blocks.watch(watch)),
-            Command::Show(view) => Command::Show(view),
+            Command::Show(scope) => Command::Show(scope),
         };
         self.running.send(command);
     }

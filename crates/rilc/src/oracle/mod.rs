@@ -73,7 +73,7 @@ impl Run {
         let mut changes = Changes::default();
         let reported = self
             .engine
-            .show(mchprs_simulation::View::Observed, &mut changes);
+            .show(mchprs_simulation::ChangeScope::Observed, &mut changes);
         reported.expect("the reference engine never fails");
         self.played_notes.record(&changes);
     }

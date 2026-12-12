@@ -142,7 +142,7 @@ impl<'a> Tracer<'a> {
     ) -> Result<Changes, TraceError> {
         play(simulation, step)?;
         let mut changes = Changes::default();
-        simulation.show(mchprs_simulation::View::Observed, &mut changes)?;
+        simulation.show(mchprs_simulation::ChangeScope::Observed, &mut changes)?;
         self.played_notes.record(&changes);
         self.see(simulation, matches!(step, Step::Tick))?;
         Ok(changes)

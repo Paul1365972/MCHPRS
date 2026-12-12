@@ -15,7 +15,7 @@ use mchprs_simulation::ticks::{Ran, SimulationError, Stop};
 use mchprs_simulation::watch::{BreakpointId, Hit, Watch};
 use mchprs_simulation::write_back::WriteBack;
 use mchprs_simulation::{
-    Blocks, Capabilities, Command, End, Event, Run, Running, Simulation, Update, View,
+    Blocks, Capabilities, ChangeScope, Command, End, Event, Run, Running, Simulation, Update,
 };
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
@@ -97,7 +97,7 @@ impl Simulation<Blocks> for Counter {
         Ok(())
     }
 
-    fn show(&mut self, _: View, changes: &mut BlockChanges) -> Result<(), SimulationError> {
+    fn show(&mut self, _: ChangeScope, changes: &mut BlockChanges) -> Result<(), SimulationError> {
         let shown = self
             .unshown
             .drain(..)
@@ -112,7 +112,7 @@ impl Simulation<Blocks> for Counter {
 
     fn stop(mut self: Box<Self>) -> Result<End<Blocks>, SimulationError> {
         let mut changes = BlockChanges::default();
-        self.show(View::Observed, &mut changes)?;
+        self.show(ChangeScope::Observed, &mut changes)?;
         Ok(End {
             changes,
             state: Readback::Complete(self.write_back()),
@@ -143,8 +143,12 @@ fn wait_for(
 }
 
 fn shown(simulation: &mut dyn Running<Blocks>) -> Update<Blocks> {
-    simulation.send(Command::Show(View::Observed));
-    wait_for(simulation, &mut Vec::new(), Event::Shown(View::Observed))
+    simulation.send(Command::Show(ChangeScope::Observed));
+    wait_for(
+        simulation,
+        &mut Vec::new(),
+        Event::Shown(ChangeScope::Observed),
+    )
 }
 
 #[test]

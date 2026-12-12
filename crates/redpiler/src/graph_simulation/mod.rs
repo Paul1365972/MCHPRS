@@ -17,7 +17,7 @@ use mchprs_simulation::readback::Readback;
 use mchprs_simulation::ticks::{Ran, SimulationError};
 use mchprs_simulation::watch::Watch;
 use mchprs_simulation::write_back::WriteBack;
-use mchprs_simulation::{Blocks, Capabilities, End, Running, Simulation, View};
+use mchprs_simulation::{Blocks, Capabilities, ChangeScope, End, Running, Simulation};
 use mchprs_syntax::flag::FlagValues;
 use running::GraphRunning;
 
@@ -99,9 +99,13 @@ impl Simulation<Blocks> for GraphSimulation {
         self.simulation.watch(self.blocks.watch(watch))
     }
 
-    fn show(&mut self, view: View, changes: &mut BlockChanges) -> Result<(), SimulationError> {
+    fn show(
+        &mut self,
+        scope: ChangeScope,
+        changes: &mut BlockChanges,
+    ) -> Result<(), SimulationError> {
         let mut node_changes = Changes::default();
-        self.simulation.show(view, &mut node_changes)?;
+        self.simulation.show(scope, &mut node_changes)?;
         self.blocks.record(&node_changes, changes);
         Ok(())
     }

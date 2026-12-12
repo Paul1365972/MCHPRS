@@ -5,7 +5,7 @@ use crate::layout::Layout;
 use crate::readback::Readback;
 use crate::ticks::{Ran, SimulationError};
 use crate::write_back::WriteBack;
-use crate::{Blocks, Simulation, View};
+use crate::{Blocks, ChangeScope, Simulation};
 use mchprs_blocks::block_entities::BlockEntity;
 use mchprs_blocks::block_store::BlockView;
 use mchprs_blocks::block_volume::BlockVolume;
@@ -85,7 +85,7 @@ impl SimulatedWorld {
 
     fn show(&mut self) -> Result<(), SimulationError> {
         let mut changes = BlockChanges::default();
-        self.simulation.show(View::Observed, &mut changes)?;
+        self.simulation.show(ChangeScope::Observed, &mut changes)?;
         changes.write(&mut self.world);
         self.sounds.append(&mut changes.sounds);
         Ok(())
