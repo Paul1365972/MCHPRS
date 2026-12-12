@@ -104,7 +104,7 @@ pub fn ss_sets(graph: &Graph) -> SSSets {
     for &node_idx in &nodes {
         let node = &graph[node_idx];
         let initial = match node.is_input() {
-            true => drivable(node),
+            true => input_strengths(node),
             false => SSSet::singleton(node.state.power.get()),
         };
         sets[node_idx.index()] = Some(initial);
@@ -159,7 +159,7 @@ fn collect_inputs(graph: &Graph, sets: &[Option<SSSet>], node_idx: NodeIdx) -> I
     inputs
 }
 
-fn drivable(node: &Node) -> SSSet {
+fn input_strengths(node: &Node) -> SSSet {
     let unpowered = InputStrengths::default();
     let accepted_inputs: Vec<AcceptedInput> = Input::all()
         .filter_map(|input| node.kind.accept(input))
@@ -168,10 +168,10 @@ fn drivable(node: &Node) -> SSSet {
     let mut explored = 0;
     while let Some(&state) = reached.get(explored) {
         explored += 1;
-        let driven = iproduct!(&accepted_inputs, Pending::ALL)
-            .map(|(input, pending)| input.drive(state, pending));
+        let applied = iproduct!(&accepted_inputs, Pending::ALL)
+            .map(|(input, pending)| input.apply(state, pending));
         let ticked = node.can_tick().then(|| node.kind.tick(state, unpowered));
-        for outcome in driven.chain(ticked) {
+        for outcome in applied.chain(ticked) {
             if !reached.contains(&outcome.state) {
                 reached.push(outcome.state);
             }

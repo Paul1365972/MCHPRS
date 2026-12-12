@@ -71,8 +71,8 @@ pub fn extract(source: &Source<'_>, options: &ExtractOptions) -> Result<Graph, E
         let Some(&node) = nodes_by_position.get(&pos) else {
             return Err(PortError::NoComponent(pos).into());
         };
-        if role == Role::Input && graph[node].kind.traits().drive.is_none() {
-            return Err(PortError::NotDrivable(pos).into());
+        if role == Role::Input && graph[node].kind.traits().input_mode.is_none() {
+            return Err(PortError::InvalidInputPort(pos).into());
         }
     }
 

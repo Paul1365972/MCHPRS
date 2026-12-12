@@ -133,7 +133,7 @@ fn time<S: Space>(
     let mut ticking = Duration::ZERO;
     for (step, input) in scenario.steps.iter().zip(inputs) {
         if let (Some(action), Some(at)) = (&step.action, input) {
-            running.send(Command::Drive(*at, action.input));
+            running.send(Command::ApplyInput(*at, action.input));
         }
         let start = Instant::now();
         running.send(Command::Run(Run::Ticks(step.ticks)));
@@ -301,7 +301,7 @@ mod tests {
     use mchprs_ril::Module;
 
     #[test]
-    fn a_circuit_runs_by_itself_and_is_driven_by_label() {
+    fn a_circuit_runs_by_itself_and_takes_inputs_by_label() {
         let module = Module::parse("circuit @c { %lever = lever -> [%lamp:0] %lamp = lamp }");
         let module = module.expect("the circuit parses");
         let toggle = Action {

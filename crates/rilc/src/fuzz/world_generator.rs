@@ -20,10 +20,10 @@ pub fn warm_up(world: &mut World, rng: &mut Rng) -> Result<Graph, Error> {
     let ticks = rng.within(1..=WARM_UP_TICKS);
     for step in random_steps(&circuit, rng, ticks) {
         match step {
-            Step::Drive(node, input) => {
+            Step::Input(node, input) => {
                 let pos = position(&circuit, node);
                 world
-                    .drive(pos, input)
+                    .apply_input(pos, input)
                     .map_err(|error| anyhow!("the block at {pos} {error}"))?;
             }
             Step::Tick => world.tick(),

@@ -64,7 +64,7 @@ impl NodeKind {
         const STRENGTH: Option<SignalKind> = Some(SignalKind::Strength);
         let plain = Traits {
             role: None,
-            drive: None,
+            input_mode: None,
             reads: None,
             emits: None,
             side_inputs: false,
@@ -73,7 +73,7 @@ impl NodeKind {
         };
         match self {
             NodeKind::Repeater { .. } => Traits {
-                drive: Some(DriveKind::OnOff),
+                input_mode: Some(InputMode::OnOff),
                 reads: ON_OFF,
                 emits: ON_OFF,
                 side_inputs: true,
@@ -82,14 +82,14 @@ impl NodeKind {
                 ..plain
             },
             NodeKind::Torch => Traits {
-                drive: Some(DriveKind::OnOff),
+                input_mode: Some(InputMode::OnOff),
                 reads: ON_OFF,
                 emits: ON_OFF,
                 ticks: true,
                 ..plain
             },
             NodeKind::Comparator { .. } => Traits {
-                drive: Some(DriveKind::Strength),
+                input_mode: Some(InputMode::Strength),
                 reads: STRENGTH,
                 emits: STRENGTH,
                 side_inputs: true,
@@ -104,20 +104,20 @@ impl NodeKind {
             },
             NodeKind::Button { .. } => Traits {
                 role: Some(Role::Input),
-                drive: Some(DriveKind::Press),
+                input_mode: Some(InputMode::Press),
                 emits: ON_OFF,
                 ticks: true,
                 ..plain
             },
             NodeKind::Lever => Traits {
                 role: Some(Role::Input),
-                drive: Some(DriveKind::OnOff),
+                input_mode: Some(InputMode::OnOff),
                 emits: ON_OFF,
                 ..plain
             },
             NodeKind::PressurePlate => Traits {
                 role: Some(Role::Input),
-                drive: Some(DriveKind::Touch),
+                input_mode: Some(InputMode::Touch),
                 emits: ON_OFF,
                 ticks: true,
                 ..plain
@@ -143,7 +143,7 @@ impl NodeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Traits {
     pub role: Option<Role>,
-    pub drive: Option<DriveKind>,
+    pub input_mode: Option<InputMode>,
     pub reads: Option<SignalKind>,
     pub emits: Option<SignalKind>,
     pub side_inputs: bool,
@@ -164,7 +164,7 @@ pub enum SignalKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DriveKind {
+pub enum InputMode {
     OnOff,
     Strength,
     Press,

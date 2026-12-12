@@ -5,7 +5,7 @@ use crate::scenario::{self, Action, Target};
 use crate::Error;
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::circuit::{Circuit, NodeId};
-use mchprs_redpiler::graph::DriveKind;
+use mchprs_redpiler::graph::InputMode;
 use mchprs_redstone::input::Input;
 use std::mem;
 use std::path::Path;
@@ -15,10 +15,10 @@ const LONGEST_STRETCH_TICKS: u64 = 20;
 const MOST_INPUTS_BEFORE_TICK: u64 = 3;
 
 pub fn random_steps(circuit: &Circuit, rng: &mut Rng, ticks: u64) -> Vec<Step> {
-    let inputs: Vec<(NodeId, DriveKind)> = circuit
+    let inputs: Vec<(NodeId, InputMode)> = circuit
         .ids()
         .filter(|&id| circuit.node(id).is_input())
-        .filter_map(|id| Some((id, circuit.node(id).kind.traits().drive?)))
+        .filter_map(|id| Some((id, circuit.node(id).kind.traits().input_mode?)))
         .collect();
     let mut steps = Vec::new();
     let mut remaining_ticks = ticks;
@@ -30,7 +30,7 @@ pub fn random_steps(circuit: &Circuit, rng: &mut Rng, ticks: u64) -> Vec<Step> {
             if !is_quiet {
                 for _ in 0..rng.within(1..=MOST_INPUTS_BEFORE_TICK) {
                     let (node, kind) = rng.pick(&inputs);
-                    steps.push(Step::Drive(node, random_input(kind, rng)));
+                    steps.push(Step::Input(node, random_input(kind, rng)));
                 }
             }
             steps.push(Step::Tick);
@@ -39,16 +39,16 @@ pub fn random_steps(circuit: &Circuit, rng: &mut Rng, ticks: u64) -> Vec<Step> {
     steps
 }
 
-fn random_input(kind: DriveKind, rng: &mut Rng) -> Input {
+fn random_input(kind: InputMode, rng: &mut Rng) -> Input {
     match kind {
-        DriveKind::OnOff => rng.pick(&[
+        InputMode::OnOff => rng.pick(&[
             Input::Toggle,
             Input::Set(SignalStrength::Zero),
             Input::Set(SignalStrength::Fifteen),
         ]),
-        DriveKind::Press => Input::Press,
-        DriveKind::Touch => rng.pick(&[Input::Toggle, Input::Touch(false), Input::Touch(true)]),
-        DriveKind::Strength => Input::Set(random_strength(rng)),
+        InputMode::Press => Input::Press,
+        InputMode::Touch => rng.pick(&[Input::Toggle, Input::Touch(false), Input::Touch(true)]),
+        InputMode::Strength => Input::Set(random_strength(rng)),
     }
 }
 
@@ -60,7 +60,7 @@ pub fn moment(circuit: &Circuit, played: &[Step]) -> String {
     let (inputs, ticks) = timed_inputs(circuit, played);
     let last_input = inputs.last().map_or("no input", String::as_str);
     match played.last() {
-        Some(Step::Drive(..)) => format!("after {last_input}"),
+        Some(Step::Input(..)) => format!("after {last_input}"),
         Some(Step::Tick) | None => format!("{}, the last input being {last_input}", when(ticks)),
     }
 }
@@ -77,7 +77,7 @@ fn timed_inputs(circuit: &Circuit, steps: &[Step]) -> (Vec<String>, u64) {
     for &step in steps {
         match step {
             Step::Tick => ticks += 1,
-            Step::Drive(node, input) => {
+            Step::Input(node, input) => {
                 let action = action(circuit, node, input);
                 inputs.push(format!("{action} before tick {}", ticks + 1));
             }
@@ -95,7 +95,7 @@ pub fn scenario_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<Str
     for &step in steps {
         match step {
             Step::Tick => current.ticks += 1,
-            Step::Drive(node, input) => {
+            Step::Input(node, input) => {
                 let next = scenario::Step {
                     action: Some(action(circuit, node, input)),
                     ticks: 0,

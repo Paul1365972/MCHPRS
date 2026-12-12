@@ -65,13 +65,13 @@ impl Runner {
     pub fn use_block(&mut self, pos: BlockPos) {
         let block = self.simulated_world.block(pos);
         let input = Input::of_use(block).unwrap_or_else(|| panic!("{block:?} can't be used"));
-        self.drive(pos, input);
+        self.apply_input(pos, input);
     }
 
-    pub fn drive(&mut self, pos: BlockPos, input: Input) {
+    pub fn apply_input(&mut self, pos: BlockPos, input: Input) {
         self.simulated_world
-            .drive(pos, input)
-            .expect("the driven block is an input");
+            .apply_input(pos, input)
+            .expect("the block is an input");
     }
 
     pub fn check_block_powered(&self, pos: BlockPos, powered: bool) {

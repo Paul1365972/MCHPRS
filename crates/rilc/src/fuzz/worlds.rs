@@ -243,15 +243,15 @@ fn check(
     for (index, &step) in steps.iter().enumerate() {
         let steps_played = index + 1;
         match step {
-            Step::Drive(node, input) => {
+            Step::Input(node, input) => {
                 let pos = position(circuit, node);
                 world
-                    .drive(pos, input)
+                    .apply_input(pos, input)
                     .map_err(|error| anyhow!("the block at {pos} {error}"))?;
                 sounds_since_tick.extend(world.take_sounds());
                 interpreter_trace.push(seen(&world, steps_played, &[])?);
                 for setup in &mut setups {
-                    setup.simulated_world.drive(pos, input)?;
+                    setup.simulated_world.apply_input(pos, input)?;
                     setup.take_sounds();
                 }
             }
@@ -303,7 +303,7 @@ fn touch_plates(
     for node in circuit.ids() {
         let pos = position(circuit, node);
         if world.is_standing_on(pos) {
-            simulated_world.drive(pos, Input::Touch(true))?;
+            simulated_world.apply_input(pos, Input::Touch(true))?;
         }
     }
     simulated_world.take_sounds();

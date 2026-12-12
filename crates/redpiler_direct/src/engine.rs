@@ -14,7 +14,7 @@ use mchprs_redpiler::nodes::{self, Changes, Snapshot};
 use mchprs_redstone::input::Input;
 use mchprs_redstone::tick_queue::{PendingTick, TickPriority};
 use mchprs_simulation::backend::CompileError;
-use mchprs_simulation::input::DriveError;
+use mchprs_simulation::input::ApplyInputError;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::stepper;
 use mchprs_simulation::ticks::{run_until_hit, settle_until_hit, Ran, SimulationError, Stop};
@@ -219,12 +219,12 @@ impl Simulation<nodes::Nodes> for DirectEngine {
         })
     }
 
-    fn drive(&mut self, node: NodeId, input: Input) -> Result<(), DriveError> {
+    fn apply_input(&mut self, node: NodeId, input: Input) -> Result<(), ApplyInputError> {
         let input = self.input_kinds.accept(node, input)?;
         let slot = self.nodes.get(node.index());
         let node = &self.nodes[slot];
         let pending = node.pending(self.scheduler.current_tick());
-        let outcome = input.drive(node.state, pending);
+        let outcome = input.apply(node.state, pending);
         if self.watching.is_some() {
             self.apply::<true>(slot, outcome);
         } else {

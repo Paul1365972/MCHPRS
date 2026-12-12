@@ -253,8 +253,8 @@ fn check_node(node: &Node, schedulable_ticks: &mut SchedulableTicks) -> Result<(
             power.get()
         ));
     }
-    if node.is_input() && traits.drive.is_none() {
-        return Err("is an input but can't be driven".to_owned());
+    if node.is_input() && traits.input_mode.is_none() {
+        return Err("cannot be used as an input".to_owned());
     }
     if node.state.repeater_locked && !traits.lockable {
         return Err("is locked but can't lock".to_owned());

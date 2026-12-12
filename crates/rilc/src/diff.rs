@@ -30,7 +30,7 @@ pub fn command(scenario_path: &Path, setups: [&Setup; 2]) -> Outcome {
         if let Some(action) = &step.action {
             for (run, slots) in runs.iter_mut().zip(&slots) {
                 let slot = slots[index].expect("every action has a slot");
-                run.drive(slot, action.input)
+                run.apply_input(slot, action.input)
                     .map_err(|error| scenario.step_error(index, error))?;
             }
             last_action = Some((action, tick + 1));

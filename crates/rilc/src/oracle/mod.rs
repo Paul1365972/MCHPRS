@@ -32,7 +32,7 @@ const STATE_BUDGET: usize = 20_000;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Step {
-    Drive(NodeId, Input),
+    Input(NodeId, Input),
     Tick,
 }
 
@@ -132,7 +132,7 @@ impl<'a> Oracle<'a> {
         let mut runs = self.matching(runs, &[], &mut trace)?;
         for (index, &step) in steps.iter().enumerate() {
             runs = match step {
-                Step::Drive(node, input) => self.after_input(runs, node, input),
+                Step::Input(node, input) => self.after_input(runs, node, input),
                 Step::Tick => match self.after_tick(runs) {
                     Some(ticked) => ticked,
                     None => return Ok(Verdict::Skipped),
@@ -184,12 +184,12 @@ impl<'a> Oracle<'a> {
 
     fn after_input(&self, runs: Vec<Run>, node: NodeId, input: Input) -> Vec<Run> {
         let input = self.input_kinds.accept(node, input);
-        let input = input.expect("the steps drive inputs");
+        let input = input.expect("the steps apply inputs");
         let mut after = Vec::new();
         for run in runs {
             for order in &self.delivery_orders[node.index()] {
                 let mut run = run.clone();
-                run.engine.drive_in_order(node, input, order);
+                run.engine.apply_input_in_order(node, input, order);
                 run.record_played_notes();
                 after.push(run);
             }
@@ -244,7 +244,7 @@ impl<'a> Oracle<'a> {
 
 pub fn play(simulation: &mut dyn Simulation<Nodes>, step: Step) -> Result<(), SimulationError> {
     match step {
-        Step::Drive(node, input) => Ok(simulation.drive(node, input)?),
+        Step::Input(node, input) => Ok(simulation.apply_input(node, input)?),
         Step::Tick => simulation.run(1).map(drop),
     }
 }

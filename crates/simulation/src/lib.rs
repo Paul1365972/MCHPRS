@@ -14,7 +14,7 @@ pub mod watch;
 pub mod write_back;
 
 use crate::block_changes::BlockChanges;
-use crate::input::DriveError;
+use crate::input::ApplyInputError;
 use crate::readback::Readback;
 use crate::ticks::{Ran, SimulationError};
 use crate::watch::{Hit, Watch};
@@ -55,7 +55,7 @@ pub trait Simulation<S: Space>: Send {
 
     fn settle(&mut self, limit: u64) -> Result<Ran, SimulationError>;
 
-    fn drive(&mut self, at: S::Address, input: Input) -> Result<(), DriveError>;
+    fn apply_input(&mut self, at: S::Address, input: Input) -> Result<(), ApplyInputError>;
 
     fn watch(&mut self, watch: Watch<S::Address>) -> Result<(), SimulationError>;
 
@@ -82,7 +82,7 @@ pub trait Running<S: Space>: Send {
     fn capabilities(&self) -> Capabilities;
 
     /// Never waits. Commands take effect in the order sent, each at a tick boundary. While paused
-    /// no tick runs: a drive followed by a run of n ticks runs exactly n ticks after the input, on
+    /// no tick runs: an input followed by a run of n ticks runs exactly n ticks after the input, on
     /// every backend.
     fn send(&mut self, command: Command<S::Address>);
 
@@ -123,7 +123,7 @@ pub enum Command<A> {
     /// How ticks run from now on. Replaces what ran before.
     Run(Run),
     /// While it runs, the input lands at whichever tick boundary the backend reaches next.
-    Drive(A, Input),
+    ApplyInput(A, Input),
     Watch(Watch<A>),
     /// Answered by one update, read at one tick boundary.
     Show(ChangeScope),

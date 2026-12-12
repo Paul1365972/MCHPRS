@@ -84,13 +84,13 @@ fn check(case: &CircuitCase, list: &[Box<dyn Pass>]) -> Result<Verdict, Error> {
     for &step in &case.steps {
         optimized_steps.push(match step {
             Step::Tick => Step::Tick,
-            Step::Drive(node, input) => {
+            Step::Input(node, input) => {
                 let observed_index = observed.binary_search(&node);
                 let showing_node = showing[observed_index.expect("inputs are observed")];
-                let drive = optimized.input_kinds().accept(showing_node, input);
+                let accepted = optimized.input_kinds().accept(showing_node, input);
                 let label = label(&optimized, showing_node);
-                drive.map_err(|refusal| anyhow!("after the passes, {label} {refusal}"))?;
-                Step::Drive(showing_node, input)
+                accepted.map_err(|refusal| anyhow!("after the passes, {label} {refusal}"))?;
+                Step::Input(showing_node, input)
             }
         });
     }

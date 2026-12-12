@@ -37,8 +37,8 @@ fn optimized_write_back_refreshes_wire_and_continues() {
         .unwrap()
         .simulate(&Source::new(&world, region))
         .unwrap();
-    simulated.drive(lever, Input::Toggle).unwrap();
-    world.drive(lever, Input::Toggle).unwrap();
+    simulated.apply_input(lever, Input::Toggle).unwrap();
+    world.apply_input(lever, Input::Toggle).unwrap();
     simulated.run(1).unwrap();
     world.tick();
     assert!(!simulated.is_current(wire));

@@ -199,7 +199,7 @@ impl Plot {
                     self.report_halt(hit, halt_tick_origin + hit.tick);
                 }
                 Event::Refused(pos, error) => {
-                    warn!("Redpiler refused a drive: the block at {pos} {error}");
+                    warn!("Redpiler refused an input: the block at {pos} {error}");
                 }
                 Event::Shown(_) => {}
             }

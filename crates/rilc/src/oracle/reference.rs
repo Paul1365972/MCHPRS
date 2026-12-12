@@ -12,7 +12,7 @@ use mchprs_redstone::input::Input;
 use mchprs_redstone::tick_queue::{PendingTick, TickPriority};
 use mchprs_ril::extraction;
 use mchprs_simulation::backend::{Backend, CompileContext, CompileError, CompileStep, Source};
-use mchprs_simulation::input::DriveError;
+use mchprs_simulation::input::ApplyInputError;
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::stepper;
@@ -230,14 +230,14 @@ impl ReferenceEngine {
         self.set_and_update_targets(node, ticked, order);
     }
 
-    pub(super) fn drive_in_order(
+    pub(super) fn apply_input_in_order(
         &mut self,
         node: NodeId,
         input: AcceptedInput,
         order: impl IntoIterator<Item = impl Borrow<Delivery>>,
     ) {
-        let driven = input.drive(self.states[node.index()], self.pending(node));
-        self.set_and_update_targets(node, driven, order);
+        let applied = input.apply(self.states[node.index()], self.pending(node));
+        self.set_and_update_targets(node, applied, order);
     }
 
     fn inputs(&self, node: NodeId) -> InputStrengths {
@@ -366,11 +366,11 @@ impl Simulation<Nodes> for ReferenceEngine {
         }))
     }
 
-    fn drive(&mut self, node: NodeId, input: Input) -> Result<(), DriveError> {
+    fn apply_input(&mut self, node: NodeId, input: Input) -> Result<(), ApplyInputError> {
         let input = self.input_kinds.accept(node, input)?;
         let circuit = Arc::clone(&self.circuit);
         let outputs = circuit.outputs(node).iter().copied();
-        self.drive_in_order(node, input, outputs.map(Delivery::of));
+        self.apply_input_in_order(node, input, outputs.map(Delivery::of));
         Ok(())
     }
 

@@ -6,7 +6,7 @@ use mchprs_blocks::BlockPos;
 use mchprs_redstone::input::Input;
 use mchprs_redstone::tick_queue::{PendingTick, TickPriority};
 use mchprs_simulation::block_changes::BlockChanges;
-use mchprs_simulation::input::DriveError;
+use mchprs_simulation::input::ApplyInputError;
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::simulated_world::SimulatedWorld;
@@ -27,7 +27,7 @@ const HALTING_TICK: u64 = 10;
 struct Counter {
     ticks: u64,
     halting_tick: Option<u64>,
-    driven_at: Arc<Mutex<Vec<u64>>>,
+    applied_at: Arc<Mutex<Vec<u64>>>,
     ran_on: Arc<Mutex<Vec<ThreadId>>>,
     unshown: Vec<BlockPos>,
     pending_ticks: Vec<(BlockPos, PendingTick)>,
@@ -86,8 +86,8 @@ impl Simulation<Blocks> for Counter {
         })
     }
 
-    fn drive(&mut self, pos: BlockPos, _: Input) -> Result<(), DriveError> {
-        self.driven_at.lock().unwrap().push(self.ticks);
+    fn apply_input(&mut self, pos: BlockPos, _: Input) -> Result<(), ApplyInputError> {
+        self.applied_at.lock().unwrap().push(self.ticks);
         self.unshown.push(pos);
         Ok(())
     }
@@ -152,20 +152,20 @@ fn shown(simulation: &mut dyn Running<Blocks>) -> Update<Blocks> {
 }
 
 #[test]
-fn a_drive_and_a_run_of_n_ticks_run_n_ticks_after_the_input() {
-    let driven_at = Arc::new(Mutex::new(Vec::new()));
+fn an_input_and_a_run_of_n_ticks_run_n_ticks_after_the_input() {
+    let applied_at = Arc::new(Mutex::new(Vec::new()));
     let counter = Counter {
-        driven_at: Arc::clone(&driven_at),
+        applied_at: Arc::clone(&applied_at),
         ..Counter::default()
     };
     let mut simulation = start(counter);
     let pos = BlockPos::new(0, 0, 0);
     for ticks in [3, 4] {
-        simulation.send(Command::Drive(pos, Input::Toggle));
+        simulation.send(Command::ApplyInput(pos, Input::Toggle));
         simulation.send(Command::Run(Run::Ticks(ticks)));
         wait_for(&mut *simulation, &mut Vec::new(), Event::RunFinished);
     }
-    assert_eq!(*driven_at.lock().unwrap(), [0, 3]);
+    assert_eq!(*applied_at.lock().unwrap(), [0, 3]);
     assert_eq!(shown(&mut *simulation).ticks, 7);
 }
 
@@ -173,7 +173,7 @@ fn a_drive_and_a_run_of_n_ticks_run_n_ticks_after_the_input() {
 fn a_landed_input_shows_itself() {
     let mut simulation = start(Counter::default());
     let pos = BlockPos::new(1, 2, 3);
-    simulation.send(Command::Drive(pos, Input::Toggle));
+    simulation.send(Command::ApplyInput(pos, Input::Toggle));
     let landed = simulation.wait().unwrap();
     assert_eq!(landed.changes.blocks, [(pos, Block::RedstoneBlock)]);
     assert!(landed.events.is_empty());
@@ -262,7 +262,7 @@ fn a_stepped_simulation_runs_on_the_callers_thread() {
     let world = BlockVolume::empty(region);
     let mut world = SimulatedWorld::new(world, Box::new(counter), Layout::default());
     let pos = BlockPos::new(1, 0, 1);
-    world.drive(pos, Input::Toggle).unwrap();
+    world.apply_input(pos, Input::Toggle).unwrap();
     assert_eq!(world.run(4).unwrap().ticks, 4);
     assert_eq!(*ran_on.lock().unwrap(), [thread::current().id()]);
     let (blocks, _) = world.stop().unwrap();
@@ -274,7 +274,7 @@ fn starting_keeps_the_state_the_watches_and_the_tick_count() {
     let mut counter = Box::new(Counter::default());
     let pos = BlockPos::new(2, 0, 0);
     counter.run(4).unwrap();
-    counter.drive(pos, Input::Toggle).unwrap();
+    counter.apply_input(pos, Input::Toggle).unwrap();
     counter
         .watch(Watch {
             breakpoints: Vec::new(),

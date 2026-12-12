@@ -1,4 +1,4 @@
-use crate::graph::{DriveKind, LinkKind, Node, NodeKind, NodeState};
+use crate::graph::{InputMode, LinkKind, Node, NodeKind, NodeState};
 use itertools::iproduct;
 use mchprs_blocks::blocks::ComparatorMode;
 use mchprs_blocks::signal_strength::SignalStrength;
@@ -173,15 +173,15 @@ impl NodeKind {
 
     pub fn accept(self, input: Input) -> Option<AcceptedInput> {
         use SignalStrength::{Fifteen, Zero};
-        Some(match (self.traits().drive?, self, input) {
-            (DriveKind::OnOff, _, Input::Toggle) => AcceptedInput::Toggle,
-            (DriveKind::OnOff, _, Input::Set(power @ (Zero | Fifteen)))
-            | (DriveKind::Strength, _, Input::Set(power)) => AcceptedInput::Set(power),
-            (DriveKind::Press, NodeKind::Button { press_ticks }, Input::Press) => {
+        Some(match (self.traits().input_mode?, self, input) {
+            (InputMode::OnOff, _, Input::Toggle) => AcceptedInput::Toggle,
+            (InputMode::OnOff, _, Input::Set(power @ (Zero | Fifteen)))
+            | (InputMode::Strength, _, Input::Set(power)) => AcceptedInput::Set(power),
+            (InputMode::Press, NodeKind::Button { press_ticks }, Input::Press) => {
                 AcceptedInput::Press { press_ticks }
             }
-            (DriveKind::Touch, _, Input::Toggle) => AcceptedInput::ToggleTouch,
-            (DriveKind::Touch, _, Input::Touch(touched)) => AcceptedInput::Touch(touched),
+            (InputMode::Touch, _, Input::Toggle) => AcceptedInput::ToggleTouch,
+            (InputMode::Touch, _, Input::Touch(touched)) => AcceptedInput::Touch(touched),
             _ => return None,
         })
     }
@@ -214,7 +214,7 @@ impl NodeKind {
                 }
             }
             for (&input, pending) in iproduct!(&accepted_inputs, Pending::ALL) {
-                collect(input.drive(state, pending));
+                collect(input.apply(state, pending));
             }
         }
         ticks
@@ -222,7 +222,7 @@ impl NodeKind {
 }
 
 impl AcceptedInput {
-    pub fn drive(self, state: NodeState, pending: Pending) -> Outcome {
+    pub fn apply(self, state: NodeState, pending: Pending) -> Outcome {
         let with_power = |power| NodeState { power, ..state };
         match self {
             AcceptedInput::Set(power) => Outcome::of(with_power(power)),

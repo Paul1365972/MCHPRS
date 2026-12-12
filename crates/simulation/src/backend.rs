@@ -42,8 +42,8 @@ pub enum CompileError {
 pub enum PortError {
     #[error("no component at declared port {0}")]
     NoComponent(BlockPos),
-    #[error("declared input at {0} can't be driven")]
-    NotDrivable(BlockPos),
+    #[error("the block at {0} cannot be used as an input")]
+    InvalidInputPort(BlockPos),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

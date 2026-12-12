@@ -31,7 +31,7 @@ impl Input {
     }
 }
 
-pub fn is_drivable(block: Block) -> bool {
+pub fn accepts_input(block: Block) -> bool {
     matches!(block, Block::Lever { .. })
         || block.button().is_some()
         || block.pressure_plate().is_some()

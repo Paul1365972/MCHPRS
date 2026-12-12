@@ -4,7 +4,7 @@ use mchprs_blocks::block_volume::BlockVolume;
 use mchprs_blocks::blocks::Block;
 use mchprs_blocks::region::Region;
 use mchprs_blocks::BlockPos;
-use mchprs_redstone::input::{is_drivable, Input, InputError};
+use mchprs_redstone::input::{accepts_input, Input, InputError};
 use mchprs_redstone::interpreter::Interpreter;
 use mchprs_redstone::{noteblock, plate};
 use mchprs_simulation::backend::{
@@ -12,7 +12,7 @@ use mchprs_simulation::backend::{
 };
 use mchprs_simulation::block_changes::BlockChanges;
 use mchprs_simulation::component::{default_role, powered_at, strength_at};
-use mchprs_simulation::input::DriveError;
+use mchprs_simulation::input::ApplyInputError;
 use mchprs_simulation::layout::{Component, Layout};
 use mchprs_simulation::ports::Role;
 use mchprs_simulation::readback::Readback;
@@ -76,8 +76,8 @@ fn find_components(
         if strength_at(blocks, pos).is_none() {
             return Err(PortError::NoComponent(pos));
         }
-        if role == Role::Input && !is_drivable(blocks.block(pos)) {
-            return Err(PortError::NotDrivable(pos));
+        if role == Role::Input && !accepts_input(blocks.block(pos)) {
+            return Err(PortError::InvalidInputPort(pos));
         }
     }
     let declared: FxHashMap<BlockPos, Role> = source.declared.iter().copied().collect();
@@ -204,11 +204,11 @@ impl Simulation<Blocks> for VanillaSimulation {
         Ok(ran)
     }
 
-    fn drive(&mut self, pos: BlockPos, input: Input) -> Result<(), DriveError> {
+    fn apply_input(&mut self, pos: BlockPos, input: Input) -> Result<(), ApplyInputError> {
         if !self.inputs.contains(&pos) {
             return Err(InputError::NotAnInput.into());
         }
-        Ok(self.interpreter.drive(pos, input)?)
+        Ok(self.interpreter.apply_input(pos, input)?)
     }
 
     fn watch(&mut self, watch: Watch<BlockPos>) -> Result<(), SimulationError> {

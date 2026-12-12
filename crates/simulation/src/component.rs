@@ -4,7 +4,7 @@ use mchprs_blocks::blocks::Block;
 use mchprs_blocks::signal_strength::{SignalStrength, UncappedSignalStrength};
 use mchprs_blocks::BlockPos;
 use mchprs_redstone::comparator;
-use mchprs_redstone::input::is_drivable;
+use mchprs_redstone::input::accepts_input;
 
 pub fn strength_at(world: &impl BlockView, pos: BlockPos) -> Option<UncappedSignalStrength> {
     strength_of(world, pos, world.block(pos))
@@ -35,7 +35,7 @@ pub fn powered_at(world: &impl BlockView, pos: BlockPos) -> Option<bool> {
 
 pub fn default_role(block: Block) -> Option<Role> {
     match block {
-        _ if is_drivable(block) => Some(Role::Input),
+        _ if accepts_input(block) => Some(Role::Input),
         Block::RedstoneLamp { .. } | Block::IronTrapdoor { .. } | Block::NoteBlock { .. } => {
             Some(Role::Output)
         }

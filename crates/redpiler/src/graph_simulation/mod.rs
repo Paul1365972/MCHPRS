@@ -11,7 +11,7 @@ use mchprs_blocks::BlockPos;
 use mchprs_redstone::input::{Input, InputError};
 use mchprs_simulation::backend::{CompileContext, CompileError, CompileStep, Source, STALE};
 use mchprs_simulation::block_changes::BlockChanges;
-use mchprs_simulation::input::DriveError;
+use mchprs_simulation::input::ApplyInputError;
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::ticks::{Ran, SimulationError};
@@ -90,9 +90,9 @@ impl Simulation<Blocks> for GraphSimulation {
         self.simulation.settle(limit)
     }
 
-    fn drive(&mut self, pos: BlockPos, input: Input) -> Result<(), DriveError> {
+    fn apply_input(&mut self, pos: BlockPos, input: Input) -> Result<(), ApplyInputError> {
         let node = self.blocks.node_at(pos).ok_or(InputError::NotAnInput)?;
-        self.simulation.drive(node, input)
+        self.simulation.apply_input(node, input)
     }
 
     fn watch(&mut self, watch: Watch<BlockPos>) -> Result<(), SimulationError> {

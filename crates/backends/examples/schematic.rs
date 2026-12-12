@@ -24,7 +24,7 @@ fn main() -> Result<()> {
     let vanilla = Setup::new(&VanillaBackend, Default::default());
     for setup in [vanilla, Setup::parse("direct -o")?] {
         let mut simulated_world = setup.simulate(&Source::new(&world, region))?;
-        simulated_world.drive(LEVER, Input::Toggle)?;
+        simulated_world.apply_input(LEVER, Input::Toggle)?;
         for tick in 1..=2 {
             simulated_world.run(1)?;
             let lit = simulated_world.block(LAMP) == Block::RedstoneLamp { lit: true };

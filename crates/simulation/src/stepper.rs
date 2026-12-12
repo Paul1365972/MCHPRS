@@ -1,7 +1,7 @@
 //! Gives a stepped simulation a thread of its own.
 
 use crate::handle::{self, Request, Updates};
-use crate::input::DriveError;
+use crate::input::ApplyInputError;
 use crate::schedule::{Chunk, Schedule};
 use crate::ticks::SimulationError;
 use crate::{ChangeScope, Command, Event, Running, Simulation, Space, Update};
@@ -90,14 +90,14 @@ impl<S: Space> Stepper<S> {
         match command {
             Command::Pause => self.schedule.pause(events),
             Command::Run(run) => self.schedule.set(run, now, events),
-            Command::Drive(at, input) => match self.simulation.drive(at, input) {
+            Command::ApplyInput(at, input) => match self.simulation.apply_input(at, input) {
                 Ok(()) => {
                     self.simulation
                         .show(ChangeScope::Observed, &mut self.pending.changes)?;
                     self.landed = true;
                 }
-                Err(DriveError::Refused(error)) => events.push(Event::Refused(at, error)),
-                Err(DriveError::Simulation(error)) => return Err(error),
+                Err(ApplyInputError::Refused(error)) => events.push(Event::Refused(at, error)),
+                Err(ApplyInputError::Simulation(error)) => return Err(error),
             },
             Command::Watch(watch) => self.simulation.watch(watch)?,
             Command::Show(scope) => {

@@ -44,7 +44,7 @@ impl<B: BlockStore> Interpreter<B> {
         behavior::use_block(self, pos);
     }
 
-    pub fn drive(&mut self, pos: BlockPos, input: Input) -> Result<(), InputError> {
+    pub fn apply_input(&mut self, pos: BlockPos, input: Input) -> Result<(), InputError> {
         let unsupported = Err(InputError::Unsupported(input));
         match self.block(pos) {
             block if block.pressure_plate().is_some() => {

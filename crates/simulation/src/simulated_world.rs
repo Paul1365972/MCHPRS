@@ -1,6 +1,6 @@
 use crate::block_changes::BlockChanges;
 use crate::component::strength_at;
-use crate::input::DriveError;
+use crate::input::ApplyInputError;
 use crate::layout::Layout;
 use crate::readback::Readback;
 use crate::ticks::{Ran, SimulationError};
@@ -44,8 +44,8 @@ impl SimulatedWorld {
         &self.layout
     }
 
-    pub fn drive(&mut self, pos: BlockPos, input: Input) -> Result<(), DriveError> {
-        self.simulation.drive(pos, input)?;
+    pub fn apply_input(&mut self, pos: BlockPos, input: Input) -> Result<(), ApplyInputError> {
+        self.simulation.apply_input(pos, input)?;
         Ok(self.show()?)
     }
 

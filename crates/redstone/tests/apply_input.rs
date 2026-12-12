@@ -6,11 +6,11 @@ use mchprs_blocks::region::Region;
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_blocks::BlockDirection;
 use mchprs_blocks::BlockPos;
-use mchprs_redstone::input::{is_drivable, Input, InputError};
+use mchprs_redstone::input::{accepts_input, Input, InputError};
 use mchprs_redstone::interpreter::Interpreter;
 
 #[test]
-fn drive_takes_what_a_player_can_do() {
+fn apply_input_takes_what_a_player_can_do() {
     let (face, facing) = (LeverFace::Floor, BlockDirection::North);
     let lever = Block::Lever {
         face,
@@ -38,7 +38,7 @@ fn drive_takes_what_a_player_can_do() {
     let pos = BlockPos::new(0, 0, 0);
     let region = Region::new(BlockPos::new(-2, -2, -2), BlockPos::new(2, 2, 2));
     for (block, inputs) in accepted {
-        assert_eq!(is_drivable(block), !inputs.is_empty(), "{block}");
+        assert_eq!(accepts_input(block), !inputs.is_empty(), "{block}");
         for input in Input::all() {
             let mut world = Interpreter::new(BlockVolume::empty(region), Vec::new());
             world.set_block(pos, block);
@@ -49,7 +49,7 @@ fn drive_takes_what_a_player_can_do() {
             } else {
                 Err(InputError::Unsupported(input))
             };
-            assert_eq!(world.drive(pos, input), expected, "{block} {input:?}");
+            assert_eq!(world.apply_input(pos, input), expected, "{block} {input:?}");
         }
     }
 }

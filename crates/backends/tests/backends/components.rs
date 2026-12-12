@@ -61,10 +61,10 @@ fn pressure_plate_on_off(setup: Setup) {
     let mut runner = Runner::new(&world, &setup);
     runner.check_block_powered(trapdoor_pos, false);
 
-    runner.drive(plate_pos, Input::Touch(true));
+    runner.apply_input(plate_pos, Input::Touch(true));
     runner.check_block_powered(trapdoor_pos, true);
 
-    runner.drive(plate_pos, Input::Touch(false));
+    runner.apply_input(plate_pos, Input::Touch(false));
     for _ in 0..10 {
         runner.tick();
     }
@@ -88,7 +88,7 @@ fn pressure_plate_saved_pressed_turns_off(setup: Setup) {
 
     let mut runner = Runner::new(&world, &setup);
     runner.check_block_powered(trapdoor_pos, true);
-    runner.drive(plate_pos, Input::Touch(false));
+    runner.apply_input(plate_pos, Input::Touch(false));
     for _ in 0..10 {
         runner.tick();
     }

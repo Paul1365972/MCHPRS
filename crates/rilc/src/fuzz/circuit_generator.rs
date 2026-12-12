@@ -188,7 +188,7 @@ fn random_port(kind: NodeKind, output_percent: u64, rng: &mut Rng) -> Option<Rol
         Some(Role::Input) => 90,
         _ => 10,
     };
-    if traits.drive.is_some() && rng.chance(input_percent) {
+    if traits.input_mode.is_some() && rng.chance(input_percent) {
         Some(Role::Input)
     } else if traits.role == Some(Role::Output) || rng.chance(output_percent) {
         Some(Role::Output)
@@ -259,9 +259,9 @@ fn add_duplicate(graph: &mut Graph, edges: &mut Vec<Edge>, rng: &mut Rng) {
 
 fn merge_shape(graph: &mut Graph, rng: &mut Rng) -> Vec<Edge> {
     let ticking = [Kind::Torch, Kind::Repeater, Kind::Comparator];
-    let driver_kind = random_kind(Kind::Input, rng);
-    let driver_state = random_state(driver_kind, rng);
-    let driver = add_node(graph, driver_kind, driver_state, Some(Role::Input));
+    let input_kind = random_kind(Kind::Input, rng);
+    let input_state = random_state(input_kind, rng);
+    let input = add_node(graph, input_kind, input_state, Some(Role::Input));
     let duplicate_kind = random_kind(rng.pick(&ticking), rng);
     let duplicate_state = random_state(duplicate_kind, rng);
     let duplicate_link = random_link(duplicate_kind, rng);
@@ -281,7 +281,7 @@ fn merge_shape(graph: &mut Graph, rng: &mut Rng) -> Vec<Edge> {
     let mut edges = Vec::new();
     for &duplicate in &duplicates {
         edges.push(Edge {
-            source: driver,
+            source: input,
             target: duplicate,
             link: duplicate_link,
         });
@@ -434,7 +434,7 @@ fn random_scheduling_outcome(node: &Node, rng: &mut Rng) -> Option<Outcome> {
         outcomes.push(node.kind.tick(node.state, inputs));
     }
     let press = node.kind.accept(Input::Press);
-    outcomes.extend(press.map(|press| press.drive(node.state, Pending::None)));
+    outcomes.extend(press.map(|press| press.apply(node.state, Pending::None)));
     outcomes.retain(|outcome| outcome.schedule.is_some());
     if outcomes.is_empty() {
         return None;

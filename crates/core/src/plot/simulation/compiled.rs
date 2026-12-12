@@ -148,7 +148,7 @@ impl Plot {
         if !compiled.takes_input_at(pos) {
             return false;
         }
-        compiled.simulation.send(Command::Drive(pos, input));
+        compiled.simulation.send(Command::ApplyInput(pos, input));
         true
     }
 
@@ -175,7 +175,7 @@ impl Plot {
             if touched != was_touched && compiled.takes_input_at(pos) {
                 compiled
                     .simulation
-                    .send(Command::Drive(pos, Input::Touch(touched)));
+                    .send(Command::ApplyInput(pos, Input::Touch(touched)));
             }
         }
     }
@@ -276,7 +276,7 @@ impl Plot {
             if (pressure_plate.powered || touched) && compiled.takes_input_at(pos) {
                 compiled
                     .simulation
-                    .send(Command::Drive(pos, Input::Touch(touched)));
+                    .send(Command::ApplyInput(pos, Input::Touch(touched)));
             }
         }
         let halts = compiled.capabilities.breakpoints;

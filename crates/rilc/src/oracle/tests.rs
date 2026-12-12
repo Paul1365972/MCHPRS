@@ -55,7 +55,7 @@ fn updates_a_target_once_after_both_its_inputs_change() {
             view: view(&states),
         },
     ];
-    let steps = [Step::Drive(lever, Input::Toggle)];
+    let steps = [Step::Input(lever, Input::Toggle)];
     let verdict = Oracle::new(&circuit, &all_nodes).check(&steps, &trace);
     assert!(matches!(verdict, Ok(Verdict::Passed)));
 }
@@ -73,7 +73,7 @@ circuit @two_torches {
 #[test]
 fn runs_ticks_in_the_order_they_were_scheduled_unless_one_change_scheduled_them() {
     let circuit = circuit(TWO_TORCHES);
-    let toggle = |lever: &str| Step::Drive(node(&circuit, lever), Input::Toggle);
+    let toggle = |lever: &str| Step::Input(node(&circuit, lever), Input::Toggle);
     let may_run_reversed = |steps: &[Step]| {
         let mut engine = ReferenceEngine::new(&circuit);
         for &step in steps {

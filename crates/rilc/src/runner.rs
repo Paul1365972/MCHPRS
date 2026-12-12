@@ -39,7 +39,7 @@ pub trait Run {
     fn component(&self, slot: usize) -> usize;
     fn shown(&mut self, slot: usize) -> Result<Shown, Error>;
     fn port(&self, slot: usize) -> Option<Role>;
-    fn drive(&mut self, slot: usize, input: Input) -> Result<(), Error>;
+    fn apply_input(&mut self, slot: usize, input: Input) -> Result<(), Error>;
     fn run(&mut self, ticks: u64) -> Result<(), Error>;
     fn take_sounds(&mut self) -> Result<Vec<(usize, Sound)>, Error>;
 }
@@ -160,8 +160,8 @@ impl Run for WorldRun {
         self.simulated_world.layout().at(self.pos(slot))?.port
     }
 
-    fn drive(&mut self, slot: usize, input: Input) -> Result<(), Error> {
-        Ok(self.simulated_world.drive(self.pos(slot), input)?)
+    fn apply_input(&mut self, slot: usize, input: Input) -> Result<(), Error> {
+        Ok(self.simulated_world.apply_input(self.pos(slot), input)?)
     }
 
     fn run(&mut self, ticks: u64) -> Result<(), Error> {
@@ -248,8 +248,8 @@ impl Run for CircuitRun {
         self.circuit.node(self.nodes[slot]).port
     }
 
-    fn drive(&mut self, slot: usize, input: Input) -> Result<(), Error> {
-        self.simulation.drive(self.nodes[slot], input)?;
+    fn apply_input(&mut self, slot: usize, input: Input) -> Result<(), Error> {
+        self.simulation.apply_input(self.nodes[slot], input)?;
         self.show()
     }
 

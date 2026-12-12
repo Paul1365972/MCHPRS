@@ -7,7 +7,7 @@ use mchprs_blocks::{BlockDirection, BlockPos};
 use mchprs_redstone::input::{Input, InputError};
 use mchprs_redstone::interpreter::Interpreter;
 use mchprs_simulation::backend::{CompileContext, CompileError, PortError, Source};
-use mchprs_simulation::input::DriveError;
+use mchprs_simulation::input::ApplyInputError;
 use mchprs_simulation::layout::Component;
 use mchprs_simulation::ports::Role;
 use mchprs_simulation::simulated_world::SimulatedWorld;
@@ -113,29 +113,32 @@ fn declared_output_is_in_the_layout(setup: Setup) {
     );
 }
 
-test_all_backends!(lever_declared_as_output_refuses_drive);
-fn lever_declared_as_output_refuses_drive(setup: Setup) {
+test_all_backends!(lever_declared_as_output_refuses_input);
+fn lever_declared_as_output_refuses_input(setup: Setup) {
     let world = lever_to_lamp();
     let lever = pos(0, 1, 0);
     let simulated_world = simulate(&world, &setup, &[(lever, Role::Output)]);
     let refused = simulated_world
         .expect("the world simulates")
-        .drive(lever, Input::Toggle);
+        .apply_input(lever, Input::Toggle);
     assert!(
-        matches!(refused, Err(DriveError::Refused(InputError::NotAnInput))),
+        matches!(
+            refused,
+            Err(ApplyInputError::Refused(InputError::NotAnInput))
+        ),
         "with `{setup}`"
     );
 }
 
-test_all_backends!(a_running_simulation_refuses_a_drive_without_a_component);
-fn a_running_simulation_refuses_a_drive_without_a_component(setup: Setup) {
+test_all_backends!(a_running_simulation_refuses_an_input_without_a_component);
+fn a_running_simulation_refuses_an_input_without_a_component(setup: Setup) {
     let world = lever_to_lamp();
     let source = Source::new(&world, world.blocks().region());
     let compiled = setup.compile(&source, &mut CompileContext::silent());
     let (simulation, _) = compiled.expect("the world compiles");
     let mut running = simulation.start().expect("the simulation starts");
     let empty = pos(3, 3, 3);
-    running.send(Command::Drive(empty, Input::Toggle));
+    running.send(Command::ApplyInput(empty, Input::Toggle));
     let update = running.wait().expect("the simulation runs");
     let refused = Event::Refused(empty, InputError::NotAnInput);
     assert_eq!(update.events, [refused], "with `{setup}`");
@@ -150,7 +153,7 @@ fn a_running_simulation_continues_the_tick_count(setup: Setup) {
     let (mut simulation, _) = compiled.expect("the world compiles");
     simulation.run(3).expect("the simulation runs");
     let mut running = simulation.start().expect("the simulation starts");
-    running.send(Command::Drive(pos(3, 3, 3), Input::Toggle));
+    running.send(Command::ApplyInput(pos(3, 3, 3), Input::Toggle));
     let update = running.wait().expect("the simulation runs");
     assert_eq!(update.ticks, 3, "with `{setup}`");
     running.stop().expect("the simulation stops");
@@ -174,7 +177,7 @@ fn a_settled_world_shows_the_state_it_settled_in(setup: Setup) {
     let lever = pos(0, 1, 0);
     let lamp = pos(2, 1, 0);
     simulated_world
-        .drive(lever, Input::Toggle)
+        .apply_input(lever, Input::Toggle)
         .expect("the lever is an input");
     let ran = simulated_world.settle(10).expect("the simulation settles");
     assert_eq!(ran.stop, Some(Stop::Settled), "with `{setup}`");
@@ -184,12 +187,12 @@ fn a_settled_world_shows_the_state_it_settled_in(setup: Setup) {
 
 #[cfg(feature = "vanilla")]
 #[test]
-fn vanilla_refuses_declared_input_it_cannot_drive() {
+fn vanilla_refuses_an_invalid_input_port() {
     let world = lever_to_lamp();
     let repeater = pos(1, 1, 0);
     let refused = simulate(&world, &vanilla(), &[(repeater, Role::Input)]);
     assert!(matches!(
         refused,
-        Err(CompileError::Port(PortError::NotDrivable(at))) if at == repeater
+        Err(CompileError::Port(PortError::InvalidInputPort(at))) if at == repeater
     ));
 }

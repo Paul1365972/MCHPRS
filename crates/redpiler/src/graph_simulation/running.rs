@@ -7,7 +7,7 @@ use mchprs_simulation::ticks::SimulationError;
 use mchprs_simulation::{Blocks, Capabilities, Command, End, Event, Running, Update};
 use std::mem;
 
-/// A circuit's running simulation, addressed by the positions of its blocks. A drive at a
+/// A circuit's running simulation, addressed by the positions of its blocks. An input at a
 /// position without a component is refused at once.
 pub(super) struct GraphRunning {
     running: Box<dyn Running<Nodes>>,
@@ -72,8 +72,8 @@ impl Running<Blocks> for GraphRunning {
         let command = match command {
             Command::Pause => Command::Pause,
             Command::Run(run) => Command::Run(run),
-            Command::Drive(pos, input) => match self.blocks.node_at(pos) {
-                Some(node) => Command::Drive(node, input),
+            Command::ApplyInput(pos, input) => match self.blocks.node_at(pos) {
+                Some(node) => Command::ApplyInput(node, input),
                 None => return self.refused.push(pos),
             },
             Command::Watch(watch) => Command::Watch(self.blocks.watch(watch)),
