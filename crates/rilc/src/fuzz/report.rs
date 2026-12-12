@@ -1,5 +1,5 @@
 use super::circuit_generator::CircuitCase;
-use super::scenario_generator::{label, moment, scenario_toml};
+use super::script_generator::{label, moment, script_toml};
 use super::Cases;
 use crate::numbers::{counted, grouped};
 use crate::oracle::trace::{NodeView, PendingTicks, View};
@@ -39,11 +39,11 @@ impl Failure {
                 fs::create_dir_all(FAILED_CASE_DIRECTORY)
                     .with_context(|| format!("couldn't create {FAILED_CASE_DIRECTORY}"))?;
                 let ril = Printed::new(&case.graph, &format!("seed_{seed}")).to_string();
-                let toml = scenario_toml(&case.circuit, &case.steps, seed)?;
+                let toml = script_toml(&case.circuit, &case.steps, seed)?;
                 write("ril", &ril)?;
-                let scenario_path = write("toml", &toml)?;
+                let script_path = write("toml", &toml)?;
                 println!("{ril}\n{toml}");
-                let replay = scenario_path.display();
+                let replay = script_path.display();
                 println!("rilc diff {replay} -b \"{first}\" -b \"{second}\"");
             }
         }

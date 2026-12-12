@@ -8,7 +8,7 @@ mod numbers;
 mod oracle;
 mod run;
 mod runner;
-mod scenario;
+mod script;
 mod test;
 mod update;
 
@@ -77,11 +77,11 @@ enum Command {
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
     },
-    /// Play a scenario of a world or a RIL circuit on a backend running by itself and time it
+    /// Play a simulation script on a backend running by itself and time it
     #[command(after_help = backend_config::help())]
     Run {
-        /// The scenario, a TOML file
-        scenario: PathBuf,
+        /// The simulation script, a TOML file
+        script: PathBuf,
         /// The backend and its flags, like "direct -o"
         #[arg(
             short = 'b',
@@ -90,22 +90,22 @@ enum Command {
             value_parser = BackendConfig::parse
         )]
         config: BackendConfig,
-        /// Play the scenario this many times, each on a fresh engine
+        /// Play the script this many times, each on a fresh engine
         #[arg(long, value_name = "N", default_value = "1")]
         runs: NonZeroUsize,
-        /// After the scenario, run without a tick limit for SECONDS and print that rate too
+        /// After the script, run without a tick limit for SECONDS and print that rate too
         #[arg(long, value_name = "SECONDS", value_parser = run::seconds)]
         unlimited: Option<Duration>,
         /// Write the final state of every output port to FILE
         #[arg(long, value_name = "FILE")]
         save_outputs: Option<PathBuf>,
     },
-    /// Play a scenario on two backend configurations and show the first tick after which a
+    /// Play a script on two backend configurations and show the first tick after which a
     /// component that both show differs
     #[command(after_help = backend_config::help())]
     Diff {
-        /// The scenario, a TOML file
-        scenario: PathBuf,
+        /// The simulation script, a TOML file
+        script: PathBuf,
         /// Each of the two backends, like -b direct -b "direct -o"
         #[arg(
             short = 'b',
@@ -159,15 +159,15 @@ fn main() -> ExitCode {
             output.as_deref(),
         ),
         Command::Run {
-            scenario,
+            script,
             config,
             runs,
             unlimited,
             save_outputs,
-        } => run::command(&scenario, &config, runs, unlimited, save_outputs.as_deref()),
-        Command::Diff { scenario, configs } => {
+        } => run::command(&script, &config, runs, unlimited, save_outputs.as_deref()),
+        Command::Diff { script, configs } => {
             let [first, second] = two_configs(configs);
-            diff::command(&scenario, [&first, &second])
+            diff::command(&script, [&first, &second])
         }
         Command::Fuzz { property } => fuzz::command(property),
         Command::Update {

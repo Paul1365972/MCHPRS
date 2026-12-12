@@ -1,6 +1,6 @@
 use super::report::{self, caught, illegal_trace, FailedCase, Failure};
 use super::rng::Rng;
-use super::scenario_generator::{self, moment, random_steps};
+use super::script_generator::{self, moment, random_steps};
 use super::world_generator::builder::random_world;
 use super::world_generator::{self, describe_block, position, warm_up};
 use super::Cases;
@@ -209,8 +209,8 @@ pub fn command(cases: &Cases) -> Outcome {
         let steps = random_steps(&circuit, &mut rng, TICKS);
         let stopped_after = rng.within(1..=TICKS);
         let checked = caught(|| check(world, &circuit, &steps, stopped_after));
-        let scenario = scenario_generator::describe(&circuit, &steps);
-        checked.map_err(|problem| failure(problem, format!("{described}\n{scenario}")))
+        let script = script_generator::describe(&circuit, &steps);
+        checked.map_err(|problem| failure(problem, format!("{described}\n{script}")))
     })
 }
 

@@ -1,7 +1,7 @@
 use super::circuit_generator::{random_circuit_case, CircuitCase};
 use super::report::{self, caught, illegal_trace, FailedCase, Failure};
 use super::rng::Rng;
-use super::scenario_generator::label;
+use super::script_generator::label;
 use super::{Cases, GivenCircuits};
 use crate::backend_config::BackendConfig;
 use crate::oracle::reference::ReferenceEngine;

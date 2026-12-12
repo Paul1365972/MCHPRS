@@ -1,7 +1,7 @@
 pub mod builder;
 
 use super::rng::Rng;
-use super::scenario_generator::{random_steps, WARM_UP_TICKS};
+use super::script_generator::{random_steps, WARM_UP_TICKS};
 use crate::backend_config::BackendConfig;
 use crate::input::World;
 use crate::oracle::Step;

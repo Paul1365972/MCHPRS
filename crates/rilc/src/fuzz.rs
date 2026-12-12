@@ -3,7 +3,7 @@ mod engine;
 mod passes;
 mod report;
 mod rng;
-mod scenario_generator;
+mod script_generator;
 mod world_generator;
 mod worlds;
 

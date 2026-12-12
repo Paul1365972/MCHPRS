@@ -1,7 +1,7 @@
 use crate::backend_config::BackendConfig;
 use crate::numbers::{counted, grouped, when};
 use crate::runner::{describe, input_slots, start, Run};
-use crate::scenario::Scenario;
+use crate::script::Script;
 use crate::{Error, Outcome};
 use mchprs_redstone::sound::SoundSource;
 use rustc_hash::FxHashSet;
@@ -11,19 +11,19 @@ use std::path::Path;
 
 const SHOWN_DIFFERENCES: usize = 12;
 
-pub fn command(scenario_path: &Path, configs: [&BackendConfig; 2]) -> Outcome {
-    let scenario = Scenario::read(scenario_path)?;
-    let input = scenario.read_input()?;
+pub fn command(script_path: &Path, configs: [&BackendConfig; 2]) -> Outcome {
+    let script = Script::read(script_path)?;
+    let input = script.read_input()?;
     let mut runs = [start(&input, configs[0])?, start(&input, configs[1])?];
     let slots = [
-        input_slots(&mut *runs[0], &scenario)?,
-        input_slots(&mut *runs[1], &scenario)?,
+        input_slots(&mut *runs[0], &script)?,
+        input_slots(&mut *runs[1], &script)?,
     ];
     let pairs = pairs([&*runs[0], &*runs[1]]);
     let mut tick = 0;
     let mut last_action = None;
     let mut differences = compare(&mut runs, &pairs, configs)?;
-    'steps: for (index, step) in scenario.steps.iter().enumerate() {
+    'steps: for (index, step) in script.steps.iter().enumerate() {
         if !differences.is_empty() {
             break;
         }
@@ -31,7 +31,7 @@ pub fn command(scenario_path: &Path, configs: [&BackendConfig; 2]) -> Outcome {
             for (run, slots) in runs.iter_mut().zip(&slots) {
                 let slot = slots[index].expect("every action has a slot");
                 run.apply_input(slot, action.input)
-                    .map_err(|error| scenario.step_error(index, error))?;
+                    .map_err(|error| script.step_error(index, error))?;
             }
             last_action = Some((action, tick + 1));
         }

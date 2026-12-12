@@ -1,7 +1,7 @@
 use super::rng::Rng;
 use crate::numbers::{counted, when};
 use crate::oracle::Step;
-use crate::scenario::{self, Action, Target};
+use crate::script::{self, Action, Target};
 use crate::Error;
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::circuit::{Circuit, NodeId};
@@ -86,9 +86,9 @@ fn timed_inputs(circuit: &Circuit, steps: &[Step]) -> (Vec<String>, u64) {
     (inputs, ticks)
 }
 
-pub fn scenario_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<String, Error> {
+pub fn script_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<String, Error> {
     let mut written = Vec::new();
-    let mut current = scenario::Step {
+    let mut current = script::Step {
         action: None,
         ticks: 0,
     };
@@ -96,7 +96,7 @@ pub fn scenario_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<Str
         match step {
             Step::Tick => current.ticks += 1,
             Step::Input(node, input) => {
-                let next = scenario::Step {
+                let next = script::Step {
                     action: Some(action(circuit, node, input)),
                     ticks: 0,
                 };
@@ -105,7 +105,7 @@ pub fn scenario_toml(circuit: &Circuit, steps: &[Step], seed: u64) -> Result<Str
         }
     }
     written.push(current);
-    scenario::to_toml(Path::new(&format!("{seed}.ril")), written)
+    script::to_toml(Path::new(&format!("{seed}.ril")), written)
 }
 
 pub fn label(circuit: &Circuit, id: NodeId) -> String {

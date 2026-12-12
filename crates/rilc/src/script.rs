@@ -31,7 +31,7 @@ impl fmt::Display for Target {
     }
 }
 
-pub struct Scenario {
+pub struct Script {
     pub path: PathBuf,
     pub input: PathBuf,
     pub circuit: Option<String>,
@@ -39,13 +39,13 @@ pub struct Scenario {
     pub steps: Vec<Step>,
 }
 
-impl Scenario {
-    pub fn read(path: &Path) -> Result<Scenario, Error> {
+impl Script {
+    pub fn read(path: &Path) -> Result<Script, Error> {
         let text = fs::read_to_string(path)
             .with_context(|| format!("couldn't read {}", path.display()))?;
-        let file: ScenarioFile =
+        let file: ScriptFile =
             toml::from_str(&text).with_context(|| format!("{}", path.display()))?;
-        let mut scenario = Scenario {
+        let mut script = Script {
             path: path.to_owned(),
             input: path.parent().unwrap_or(Path::new("")).join(file.input),
             circuit: file.circuit,
@@ -55,10 +55,10 @@ impl Scenario {
         for (index, step) in file.step.into_iter().enumerate() {
             let step = step
                 .into_step()
-                .map_err(|problem| scenario.step_error(index, problem))?;
-            scenario.steps.push(step);
+                .map_err(|problem| script.step_error(index, problem))?;
+            script.steps.push(step);
         }
-        Ok(scenario)
+        Ok(script)
     }
 
     pub fn read_input(&self) -> Result<Loaded, Error> {
@@ -119,7 +119,7 @@ impl fmt::Display for Action {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct ScenarioFile {
+struct ScriptFile {
     input: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     circuit: Option<String>,
@@ -207,7 +207,7 @@ impl From<Step> for StepFile {
 }
 
 pub fn to_toml(input: &Path, steps: Vec<Step>) -> Result<String, Error> {
-    let file = ScenarioFile {
+    let file = ScriptFile {
         input: input.to_owned(),
         circuit: None,
         settle: None,

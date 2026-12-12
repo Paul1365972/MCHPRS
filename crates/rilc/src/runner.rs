@@ -1,6 +1,6 @@
 use crate::backend_config::BackendConfig;
 use crate::input::{Loaded, World};
-use crate::scenario::{Action, Scenario, Target};
+use crate::script::{Action, Script, Target};
 use crate::Error;
 use mchprs_blocks::block_store::BlockView;
 use mchprs_blocks::blocks::Block;
@@ -60,8 +60,8 @@ pub fn labelled_graph(circuit: &ast::Circuit) -> Graph {
     graph
 }
 
-pub fn input_slots(run: &mut dyn Run, scenario: &Scenario) -> Result<Vec<Option<usize>>, Error> {
-    scenario
+pub fn input_slots(run: &mut dyn Run, script: &Script) -> Result<Vec<Option<usize>>, Error> {
+    script
         .steps
         .iter()
         .enumerate()
@@ -70,7 +70,7 @@ pub fn input_slots(run: &mut dyn Run, scenario: &Scenario) -> Result<Vec<Option<
                 return Ok(None);
             };
             let slot =
-                input_slot(run, action).map_err(|problem| scenario.step_error(index, problem))?;
+                input_slot(run, action).map_err(|problem| script.step_error(index, problem))?;
             Ok(Some(slot))
         })
         .collect()

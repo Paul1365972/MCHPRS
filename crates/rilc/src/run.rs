@@ -2,7 +2,7 @@ use crate::backend_config::BackendConfig;
 use crate::input::{Loaded, World};
 use crate::numbers::{counted, rate};
 use crate::runner::labelled_graph;
-use crate::scenario::{Scenario, Target};
+use crate::script::{Script, Target};
 use crate::{Error, Outcome};
 use anyhow::{bail, Context};
 use mchprs_blocks::block_store::BlockView;
@@ -22,20 +22,20 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub fn command(
-    scenario_path: &Path,
+    script_path: &Path,
     config: &BackendConfig,
     runs: NonZeroUsize,
     unlimited: Option<Duration>,
     save_outputs: Option<&Path>,
 ) -> Outcome {
-    let scenario = Scenario::read(scenario_path)?;
-    let input = scenario.read_input()?;
-    println!("input: {}", scenario.input.display());
+    let script = Script::read(script_path)?;
+    let input = script.read_input()?;
+    println!("input: {}", script.input.display());
     println!("backend: {config}");
     println!(
-        "scenario: {}, {}",
-        counted(scenario.steps.len() as u64, "step"),
-        counted(scenario.ticks(), "tick")
+        "script: {}, {}",
+        counted(script.steps.len() as u64, "step"),
+        counted(script.ticks(), "tick")
     );
 
     let mut rates = Vec::new();
@@ -44,13 +44,13 @@ pub fn command(
         let shows_outputs = run == runs.get() && save_outputs.is_some();
         let start_time = Instant::now();
         let (timed, outputs) = match &input {
-            Loaded::World(world) => time_world(world, config, &scenario, unlimited, shows_outputs)?,
+            Loaded::World(world) => time_world(world, config, &script, unlimited, shows_outputs)?,
             Loaded::Circuit(circuit) => {
-                time_circuit(circuit, config, &scenario, unlimited, shows_outputs)?
+                time_circuit(circuit, config, &script, unlimited, shows_outputs)?
             }
         };
         let setup_time = timed.started - start_time;
-        let ticks_per_second = scenario.ticks() as f64 / timed.ticking.as_secs_f64();
+        let ticks_per_second = script.ticks() as f64 / timed.ticking.as_secs_f64();
         let mut line = format!(
             "run {run}: set up in {setup_time:.2?}, {} ticks/s over {:.2?}",
             rate(ticks_per_second),
@@ -87,14 +87,14 @@ pub fn seconds(text: &str) -> Result<Duration, String> {
 fn time_world(
     world: &World,
     config: &BackendConfig,
-    scenario: &Scenario,
+    script: &Script,
     unlimited: Option<Duration>,
     shows_outputs: bool,
 ) -> Result<(Timed, Vec<String>), Error> {
     let (simulation, layout) = config.compile(world)?;
     let running = simulation.start()?;
-    let inputs = world_inputs(&layout, scenario)?;
-    let (timed, changes) = time(running, &inputs, scenario, unlimited, shows_outputs)?;
+    let inputs = world_inputs(&layout, script)?;
+    let (timed, changes) = time(running, &inputs, script, unlimited, shows_outputs)?;
     let mut blocks = world.blocks().clone();
     changes.write(&mut blocks);
     Ok((timed, world_outputs(&blocks, &layout)))
@@ -103,14 +103,14 @@ fn time_world(
 fn time_circuit(
     circuit: &ast::Circuit,
     config: &BackendConfig,
-    scenario: &Scenario,
+    script: &Script,
     unlimited: Option<Duration>,
     shows_outputs: bool,
 ) -> Result<(Timed, Vec<String>), Error> {
     let (circuit, simulation) = config.build(labelled_graph(circuit))?;
     let running = simulation.start()?;
-    let inputs = circuit_inputs(&circuit, scenario)?;
-    let (timed, changes) = time(running, &inputs, scenario, unlimited, shows_outputs)?;
+    let inputs = circuit_inputs(&circuit, script)?;
+    let (timed, changes) = time(running, &inputs, script, unlimited, shows_outputs)?;
     Ok((timed, circuit_outputs(&circuit, changes)))
 }
 
@@ -124,14 +124,14 @@ struct Timed {
 fn time<S: Space>(
     mut running: Box<dyn Running<S>>,
     inputs: &[Option<S::Address>],
-    scenario: &Scenario,
+    script: &Script,
     unlimited: Option<Duration>,
     shows_outputs: bool,
 ) -> Result<(Timed, S::Changes), Error> {
     let started = Instant::now();
     let mut shown = S::Changes::default();
     let mut ticking = Duration::ZERO;
-    for (step, input) in scenario.steps.iter().zip(inputs) {
+    for (step, input) in script.steps.iter().zip(inputs) {
         if let (Some(action), Some(at)) = (&step.action, input) {
             running.send(Command::ApplyInput(*at, action.input));
         }
@@ -153,7 +153,7 @@ fn time<S: Space>(
             )?;
             let elapsed = start.elapsed();
             running.send(Command::Pause);
-            Some((update.ticks.saturating_sub(scenario.ticks()), elapsed))
+            Some((update.ticks.saturating_sub(script.ticks()), elapsed))
         }
         None => None,
     };
@@ -192,38 +192,38 @@ fn wait_for<S: Space>(
     }
 }
 
-fn world_inputs(layout: &Layout, scenario: &Scenario) -> Result<Vec<Option<BlockPos>>, Error> {
-    let inputs = scenario.steps.iter().enumerate().map(|(index, step)| {
+fn world_inputs(layout: &Layout, script: &Script) -> Result<Vec<Option<BlockPos>>, Error> {
+    let inputs = script.steps.iter().enumerate().map(|(index, step)| {
         let Some(action) = &step.action else {
             return Ok(None);
         };
         let Target::Position([x, y, z]) = action.at else {
-            return Err(scenario.step_error(index, "a world's inputs are positions"));
+            return Err(script.step_error(index, "a world's inputs are positions"));
         };
         let pos = BlockPos::new(x, y, z);
         let port = layout.at(pos).and_then(|component| component.port);
         if port != Some(Role::Input) {
             let problem = format!("{} is not an input on this backend", action.at);
-            return Err(scenario.step_error(index, problem));
+            return Err(script.step_error(index, problem));
         }
         Ok(Some(pos))
     });
     inputs.collect()
 }
 
-fn circuit_inputs(circuit: &Circuit, scenario: &Scenario) -> Result<Vec<Option<NodeId>>, Error> {
-    let inputs = scenario.steps.iter().enumerate().map(|(index, step)| {
+fn circuit_inputs(circuit: &Circuit, script: &Script) -> Result<Vec<Option<NodeId>>, Error> {
+    let inputs = script.steps.iter().enumerate().map(|(index, step)| {
         let Some(action) = &step.action else {
             return Ok(None);
         };
         let Target::Name(label) = &action.at else {
-            return Err(scenario.step_error(index, "a circuit's inputs are labels like %name"));
+            return Err(script.step_error(index, "a circuit's inputs are labels like %name"));
         };
         let mut inputs = circuit.ids().filter(|&id| circuit.node(id).is_input());
         let node = inputs.find(|&id| circuit.node(id).names.contains(label));
         let problem = || format!("{} is not an input on this backend", action.at);
         node.map(Some)
-            .ok_or_else(|| scenario.step_error(index, problem()))
+            .ok_or_else(|| script.step_error(index, problem()))
     });
     inputs.collect()
 }
@@ -296,7 +296,7 @@ fn median_min_max(values: &mut [f64]) -> [f64; 3] {
 mod tests {
     use super::time_circuit;
     use crate::backend_config::BackendConfig;
-    use crate::scenario::{Action, Scenario, Step, Target};
+    use crate::script::{Action, Script, Step, Target};
     use mchprs_redstone::input::Input;
     use mchprs_ril::Module;
 
@@ -308,7 +308,7 @@ mod tests {
             at: Target::Name("lever".to_owned()),
             input: Input::Toggle,
         };
-        let scenario = Scenario {
+        let script = Script {
             path: "lamp.toml".into(),
             input: "lamp.ril".into(),
             circuit: None,
@@ -319,7 +319,7 @@ mod tests {
             }],
         };
         let config = BackendConfig::parse("direct").expect("direct is a backend");
-        let timed = time_circuit(&module.circuits()[0], &config, &scenario, None, true);
+        let timed = time_circuit(&module.circuits()[0], &config, &script, None, true);
         let (_, outputs) = timed.expect("the circuit runs");
         assert_eq!(outputs, ["%lamp power 15"]);
     }

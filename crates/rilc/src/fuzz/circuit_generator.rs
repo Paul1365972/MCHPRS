@@ -1,5 +1,5 @@
 use super::rng::Rng;
-use super::scenario_generator::{random_steps, random_strength, WARM_UP_TICKS};
+use super::script_generator::{random_steps, random_strength, WARM_UP_TICKS};
 use crate::backend_config::BackendConfig;
 use crate::oracle::reference::ReferenceEngine;
 use crate::oracle::{play, Step};

@@ -2,7 +2,7 @@ mod comparator_column;
 mod lamp_update;
 
 use crate::fuzz::rng::Rng;
-use crate::fuzz::scenario_generator::random_strength;
+use crate::fuzz::script_generator::random_strength;
 use crate::input::World;
 use mchprs_blocks::block_entities::{BlockEntity, ContainerType};
 use mchprs_blocks::block_store::{BlockStore, BlockView};
