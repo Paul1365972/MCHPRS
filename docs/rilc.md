@@ -71,7 +71,7 @@ run = 20
 [Inputs](Circuits.md#inputs) lists the actions each kind of input takes.
 
 A target in a world is a position `[x, y, z]`. A schematic is moved so that its lowest corner is at `[0, 0, 0]`.
-A target in a RIL circuit is a label such as `"reset"` or a position of the node.
+A target in a RIL circuit is a label such as `"reset"`. `diff` also takes a position of the node.
 
 ## Fuzzing
 

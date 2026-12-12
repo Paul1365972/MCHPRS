@@ -37,7 +37,8 @@ A compiled plot differs from the semantics above as follows.
 
 ### Ticks and Updates
 
-Time advances in redstone ticks. A component changes its output only when one of its scheduled ticks runs or when an input is applied to it.
+Time advances in redstone ticks. A component that powers others changes its output only when one of its scheduled ticks runs or when an input is applied to it.
+Lamps, trapdoors, redstone wire and note blocks power nothing and can change as soon as they are updated.
 Ticks run by redstone tick, then by priority.
 When a component changes, everything it powers is updated.
 
