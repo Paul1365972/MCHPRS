@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 pub fn command(
     scenario_path: &Path,
     setup: &Setup,
-    repeats: NonZeroUsize,
+    runs: NonZeroUsize,
     unlimited: Option<Duration>,
     save_outputs: Option<&Path>,
 ) -> Outcome {
@@ -40,8 +40,8 @@ pub fn command(
 
     let mut rates = Vec::new();
     let mut unlimited_rates = Vec::new();
-    for repeat in 1..=repeats.get() {
-        let shows_outputs = repeat == repeats.get() && save_outputs.is_some();
+    for run in 1..=runs.get() {
+        let shows_outputs = run == runs.get() && save_outputs.is_some();
         let start_time = Instant::now();
         let (timed, outputs) = match &input {
             Loaded::World(world) => time_world(world, setup, &scenario, unlimited, shows_outputs)?,
@@ -52,7 +52,7 @@ pub fn command(
         let setup_time = timed.started - start_time;
         let ticks_per_second = scenario.ticks() as f64 / timed.ticking.as_secs_f64();
         let mut line = format!(
-            "repeat {repeat}: set up in {setup_time:.2?}, {} ticks/s over {:.2?}",
+            "run {run}: set up in {setup_time:.2?}, {} ticks/s over {:.2?}",
             rate(ticks_per_second),
             timed.ticking,
         );
@@ -273,7 +273,7 @@ fn print_summary(label: &str, rates: &mut [f64]) {
         rate(median),
         rate(min),
         rate(max),
-        counted(rates.len() as u64, "repeat")
+        counted(rates.len() as u64, "run")
     );
 }
 

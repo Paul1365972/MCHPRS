@@ -82,7 +82,7 @@ enum Command {
         setup: Setup,
         /// Play the scenario this many times, each on a fresh engine
         #[arg(long, value_name = "N", default_value = "1")]
-        repeat: NonZeroUsize,
+        runs: NonZeroUsize,
         /// After the scenario, run without a tick limit for SECONDS and print that rate too
         #[arg(long, value_name = "SECONDS", value_parser = run::seconds)]
         unlimited: Option<Duration>,
@@ -151,16 +151,10 @@ fn main() -> ExitCode {
         Command::Run {
             scenario,
             setup,
-            repeat,
+            runs,
             unlimited,
             save_outputs,
-        } => run::command(
-            &scenario,
-            &setup,
-            repeat,
-            unlimited,
-            save_outputs.as_deref(),
-        ),
+        } => run::command(&scenario, &setup, runs, unlimited, save_outputs.as_deref()),
         Command::Diff { scenario, setups } => {
             let [first, second] = two_setups(setups);
             diff::command(&scenario, [&first, &second])

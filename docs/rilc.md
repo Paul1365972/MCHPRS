@@ -36,7 +36,7 @@ A setup is a backend followed by its flags, written as after `/redpiler compile`
 A scenario is a TOML file that names an input and the inputs to drive.
 `run` and `diff` take one.
 `run` takes a scenario of a world or a RIL circuit. It starts the setup running by itself and times each step from the command that runs its ticks until the simulation reports them run.
-`run --repeat <n>` plays it n times, each on a fresh engine, and `run --save-outputs <file>` writes the final state of every output port to the file, one line per position or, in a RIL circuit, per label.
+`run --runs <n>` plays it n times, each on a fresh engine, and `run --save-outputs <file>` writes the final state of every output port to the file, one line per position or, in a RIL circuit, per label.
 `run --unlimited <seconds>` then runs the setup without a tick limit for that long and prints that rate too. It is the rate of `/rtps unlimited`.
 
 ```toml
