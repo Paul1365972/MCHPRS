@@ -1,8 +1,9 @@
+pub mod duplicates;
 mod independence;
-pub mod twins;
 
 use super::Pass;
 use crate::graph::{Direction, Graph, LinkKind, NodeIdx, NodeKind};
+use duplicates::{merge, Signature};
 use independence::Independence;
 use itertools::Itertools;
 use mchprs_redstone::tick_queue::PendingTick;
@@ -11,7 +12,6 @@ use smallvec::SmallVec;
 use std::collections::BTreeMap;
 use std::slice;
 use tracing::trace;
-use twins::{merge, Signature};
 
 #[derive(Debug)]
 pub struct Coalesce;
@@ -153,7 +153,7 @@ impl<'a> Planner<'a> {
         moved.dedup();
         let parts = group.iter().map(|&class| self.take(class)).collect_vec();
         let mut members = parts.concat();
-        members.sort_by_cached_key(|&member| (self.feeder_places(member), member));
+        members.sort_by_cached_key(|&member| (self.source_places(member), member));
         self.set(group[0], members);
         moved.retain(|&class| self.changes_power(class));
         let orders = moved.iter().map(|&class| self.link_order(class));
@@ -174,11 +174,11 @@ impl<'a> Planner<'a> {
     }
 
     /// Members sorted by this are scheduled in the order in which their sources tick.
-    fn feeder_places(&self, node: NodeIdx) -> SmallVec<[(NodeIdx, u32); 4]> {
-        let feeders = self.graph.neighbors(node, Direction::Incoming);
+    fn source_places(&self, node: NodeIdx) -> SmallVec<[(NodeIdx, u32); 4]> {
+        let sources = self.graph.neighbors(node, Direction::Incoming);
         let place_of =
-            |feeder: NodeIdx| (self.class_of[feeder.index()], self.place_of[feeder.index()]);
-        feeders.map(place_of).sorted_unstable().collect()
+            |source: NodeIdx| (self.class_of[source.index()], self.place_of[source.index()]);
+        sources.map(place_of).sorted_unstable().collect()
     }
 
     fn link_order(&mut self, class: NodeIdx) -> Option<Vec<MergedLink>> {

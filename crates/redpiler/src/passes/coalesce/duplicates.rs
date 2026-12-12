@@ -49,20 +49,20 @@ fn effective_weight(graph: &Graph, source: NodeIdx, target: NodeIdx, weight: u8)
     }
 }
 
-/// Makes `class`, one of `members`, stand for all of them.
-pub fn merge(graph: &mut Graph, class: NodeIdx, members: &[NodeIdx]) {
+/// Makes `representative`, one of `members`, stand for all of them.
+pub fn merge(graph: &mut Graph, representative: NodeIdx, members: &[NodeIdx]) {
     let mut blocks = SmallVec::new();
     let mut names = Vec::new();
     for &member in members {
         blocks.append(&mut graph[member].blocks);
         names.append(&mut graph[member].names);
-        if member != class {
+        if member != representative {
             for (target, link) in graph.remove_edges(member, Direction::Outgoing) {
-                graph.add_link(class, target, link);
+                graph.add_link(representative, target, link);
             }
             graph.remove_node(member);
         }
     }
-    graph[class].blocks = blocks;
-    graph[class].names = names;
+    graph[representative].blocks = blocks;
+    graph[representative].names = names;
 }

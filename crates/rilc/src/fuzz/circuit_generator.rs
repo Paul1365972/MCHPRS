@@ -82,11 +82,11 @@ pub fn random_circuit_case(rng: &mut Rng, node_count: u64, ticks: u64) -> Circui
     let mut edges = match rng.chance(MERGE_SHAPE_PERCENT) {
         true => merge_shape(&mut graph, rng),
         false => {
-            let twin_count = rng.within(0..=node_count / NODES_PER_MERGED_SHAPE);
-            add_nodes(&mut graph, rng, node_count - twin_count);
+            let duplicate_count = rng.within(0..=node_count / NODES_PER_MERGED_SHAPE);
+            add_nodes(&mut graph, rng, node_count - duplicate_count);
             let mut edges = random_edges(&graph, rng);
-            for _ in 0..twin_count {
-                add_twin(&mut graph, &mut edges, rng);
+            for _ in 0..duplicate_count {
+                add_duplicate(&mut graph, &mut edges, rng);
             }
             edges
         }
@@ -222,7 +222,7 @@ fn readers(graph: &Graph) -> Vec<NodeIdx> {
         .collect()
 }
 
-fn add_twin(graph: &mut Graph, edges: &mut Vec<Edge>, rng: &mut Rng) {
+fn add_duplicate(graph: &mut Graph, edges: &mut Vec<Edge>, rng: &mut Rng) {
     let readers = readers(graph);
     if readers.is_empty() {
         return;
@@ -231,26 +231,26 @@ fn add_twin(graph: &mut Graph, edges: &mut Vec<Edge>, rng: &mut Rng) {
     let Node {
         kind, state, port, ..
     } = graph[original].clone();
-    let twin = add_node(graph, kind, state, port);
+    let duplicate = add_node(graph, kind, state, port);
     for edge in edges.clone() {
         if edge.target == original {
             edges.push(Edge {
-                target: twin,
+                target: duplicate,
                 ..edge
             });
         }
         if edge.source == original {
             edges.push(Edge {
-                source: twin,
+                source: duplicate,
                 link: link_into_other_input(graph[edge.target].kind, edge.link, rng),
                 ..edge
             });
         }
     }
-    if graph[twin].kind.traits().emits.is_some() {
+    if graph[duplicate].kind.traits().emits.is_some() {
         let target = rng.pick(&readers);
         edges.push(Edge {
-            source: twin,
+            source: duplicate,
             target,
             link: random_link(graph[target].kind, rng),
         });
@@ -262,12 +262,12 @@ fn merge_shape(graph: &mut Graph, rng: &mut Rng) -> Vec<Edge> {
     let driver_kind = random_kind(Kind::Input, rng);
     let driver_state = random_state(driver_kind, rng);
     let driver = add_node(graph, driver_kind, driver_state, Some(Role::Input));
-    let twin_kind = random_kind(rng.pick(&ticking), rng);
-    let twin_state = random_state(twin_kind, rng);
-    let twin_link = random_link(twin_kind, rng);
-    let mut twins = Vec::new();
+    let duplicate_kind = random_kind(rng.pick(&ticking), rng);
+    let duplicate_state = random_state(duplicate_kind, rng);
+    let duplicate_link = random_link(duplicate_kind, rng);
+    let mut duplicates = Vec::new();
     for _ in 0..rng.within(2..=3_u64) {
-        twins.push(add_node(graph, twin_kind, twin_state, None));
+        duplicates.push(add_node(graph, duplicate_kind, duplicate_state, None));
     }
     let target_kind = random_kind(rng.pick(&ticking), rng);
     let mut targets = Vec::new();
@@ -279,11 +279,11 @@ fn merge_shape(graph: &mut Graph, rng: &mut Rng) -> Vec<Edge> {
     let sink_state = random_state(sink_kind, rng);
     let sink = add_node(graph, sink_kind, sink_state, Some(Role::Output));
     let mut edges = Vec::new();
-    for &twin in &twins {
+    for &duplicate in &duplicates {
         edges.push(Edge {
             source: driver,
-            target: twin,
-            link: twin_link,
+            target: duplicate,
+            link: duplicate_link,
         });
         for &target in &targets {
             let feeds_both_inputs = target_kind.traits().side_inputs && rng.chance(30);
@@ -292,13 +292,13 @@ fn merge_shape(graph: &mut Graph, rng: &mut Rng) -> Vec<Edge> {
             }
             let link = random_link(target_kind, rng);
             edges.push(Edge {
-                source: twin,
+                source: duplicate,
                 target,
                 link,
             });
             if feeds_both_inputs {
                 edges.push(Edge {
-                    source: twin,
+                    source: duplicate,
                     target,
                     link: link_into_other_input(target_kind, link, rng),
                 });
