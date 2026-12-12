@@ -28,4 +28,4 @@ rilc uses this list and adds `vanilla`, and `reference` for `--passes` and the c
 Adding a backend means adding it to this list and declaring its feature and optional dependency in `mchprs_backends`.
 With no features, `BackendConfig` and `ParseError` remain available and `backends()` returns none.
 
-A backend gets a page under [`docs/backends`](backends) with its tick order, passes, flags and limits, and a row in the tables of [Redpiler](Redpiler.md#backends) and [Semantics](Semantics.md#backends).
+A backend gets a page under [`docs/backends`](backends) with its scheduling semantics, passes, flags and limits, and a row in the tables of [Redpiler](Redpiler.md#backends) and [Semantics](Semantics.md#backends).

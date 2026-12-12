@@ -5,7 +5,7 @@ This page states where it differs from vanilla, in three steps. Each step keeps 
 
 1. [The baseline](#baseline-requirements): a plot without Redpiler, and the `vanilla` backend.
 2. [Compiled plots](#compiled-plots): every backend that runs a graph.
-3. [Backends](#backends): the tick order of each backend.
+3. [Backends](#backends): how each backend runs ticks and updates components.
 
 ## Baseline Requirements
 

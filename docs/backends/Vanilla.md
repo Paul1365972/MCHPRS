@@ -6,7 +6,7 @@ The server does not offer it. [rilc](../rilc.md) and the [library](../Library.md
 
 [Semantics](../Semantics.md) defines the other backends by how they differ from it.
 
-## Tick Order
+## Scheduling Semantics
 
 The same as a plot without Redpiler, which is the [baseline](../Semantics.md#baseline-requirements).
 

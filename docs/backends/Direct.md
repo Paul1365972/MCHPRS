@@ -5,7 +5,7 @@ It is built for speed and is the backend that [Redpiler](../Redpiler.md) uses un
 
 [Semantics](../Semantics.md#compiled-plots) lists how every compiled plot differs from vanilla. This page covers what is specific to `direct`.
 
-## Tick Order
+## Scheduling Semantics
 
 A *scheduled tick* names one component, one redstone tick and a priority.
 When a scheduled tick runs, its component may change. If it changes, every component it powers is updated, and an update may schedule a new tick.
@@ -29,7 +29,7 @@ Everything else is fixed.
 
 - The ticks that one propagation schedules for the same redstone tick and priority stay together. They run before the ticks that any later propagation schedules for that redstone tick and priority.
 - A graph can have several valid tick orders. Unless nodes were [merged](#coalesce), they lead to different results only if the build is [order-dependent](../Semantics.md#ticks-and-updates).
-- Which valid tick order runs can change from one compile to the next, so an order-dependent build is not guaranteed to behave the same after a recompile.
+- The tick order can change from one compile to the next, so an order-dependent build is not guaranteed to behave the same after a recompile.
 
 A build that is not order-dependent behaves as in vanilla, except for some builds with [lamps](../Semantics.md#lamps).
 

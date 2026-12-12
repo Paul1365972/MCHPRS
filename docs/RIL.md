@@ -66,7 +66,7 @@ Ticks with the same delay and priority need an `order`, which is the order they 
 
 Each entry is a link to the named component with a weight from 0 to 14, and `side` marks a side link.
 The order of the entries is the order of the links in the graph, which is the order in which [`direct`](backends/Direct.md) and [`reference`](rilc.md#inputs-and-backends) update a changed node's targets.
-Before [`coalesce`](backends/Direct.md#coalesce), that order matters only for [order-dependent](Semantics.md#ticks-and-updates) builds; after `coalesce`, merged nodes rely on it to keep the original graph's tick order.
+Before [`coalesce`](backends/Direct.md#coalesce), that order matters only for [order-dependent](Semantics.md#ticks-and-updates) builds; after `coalesce`, reordering a merged node's links can make it schedule ticks in an order the original graph could never produce.
 Two entries of the same kind to the same component are refused, since a graph holds [one link](Circuits.md#links) of each kind from one node into another.
 
 ## Schematics

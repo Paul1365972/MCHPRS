@@ -115,7 +115,7 @@ Inputs are applied between redstone ticks: `Input::Toggle`, `Input::Press`, `Inp
 | Repeater, torch declared as input | `Toggle`, `Set(0)`, `Set(15)` | Turns on or off. |
 | Comparator declared as input | `Set(strength)` | Takes the strength. |
 
-## Tick Order
+## Ticks and Priorities
 
 A tick is one redstone tick, which is two game ticks.
 
@@ -138,7 +138,7 @@ It may change the result of an order-dependent build, the same way a recompile c
 | `constant-coalesce` | Moves the links of all constants to a single constant of strength 15 and raises each weight by the strength its constant lacked. A link that carried no strength is removed. Constants that are neither ports nor observed are removed. |
 | `prune-orphans` | Removes every node that is not observed, has no pending tick and does not lead to such a node through links. |
 | `sort-links` | Sorts the links of every node by the kind of their target, then by weight, then by target. Before `coalesce`, this changes only the order in which a node updates what it powers; it must not run after `coalesce`, since reordering a merged node's links can break the order it keeps. |
-| `coalesce` | Merges nodes that agree in kind, port role, state, incoming links and whether they are observed into one node that stands for the blocks of all of them. The weight of a link that carries only on or off into a node that reads only on or off is not compared. Inputs, nodes with a pending tick and nodes that are their own input are not merged. Two links into the same input of a target become one. Nodes are merged only if the merged node [keeps the order](backends/Direct.md#coalesce) in which they schedule ticks, which the tick order of `direct` needs. Later passes must not reorder a merged node's links. |
+| `coalesce` | Merges nodes that agree in kind, port role, state, incoming links and whether they are observed into one node that stands for the blocks of all of them. The weight of a link that carries only on or off into a node that reads only on or off is not compared. Inputs, nodes with a pending tick and nodes that are their own input are not merged. Two links into the same input of a target become one. Nodes are merged only if the merged node [keeps the order](backends/Direct.md#coalesce) in which they schedule ticks, which the scheduling semantics of `direct` need. Later passes must not reorder a merged node's links. |
 
 `constant-fold` uses the analysis in `mchprs_redpiler::analysis::ss_sets`, which computes for every node a set that contains every strength the node can reach.
 

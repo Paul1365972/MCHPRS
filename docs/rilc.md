@@ -89,8 +89,8 @@ A failing circuit is also written to `.scratch/fuzz` as `<seed>.ril` and `<seed>
 
 ### The Test Oracle
 
-All three fuzzers judge by the [tick order of `direct`](backends/Direct.md#tick-order). *Legal* means allowed by it.
-The test oracle in [`crates/rilc/src/oracle`](../crates/rilc/src/oracle/mod.rs) decides it: it runs the `reference` engine in every order that the tick order leaves unspecified.
+All three fuzzers judge by the [scheduling semantics of `direct`](backends/Direct.md#scheduling-semantics). *Legal* means allowed by them.
+The test oracle in [`crates/rilc/src/oracle`](../crates/rilc/src/oracle/mod.rs) decides it: it runs the `reference` engine in the orders that the scheduling semantics leave unspecified, as far as they can lead to different results.
 What was seen is legal if one of these runs shows it.
 
 - Ticks of one priority run in the order they were scheduled.
