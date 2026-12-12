@@ -5,11 +5,11 @@ use crate::graph::{Direction, Graph, Node, NodeIdx, NodeKind};
 use tracing::trace;
 
 #[derive(Debug)]
-pub struct Fold;
+pub struct ConstantFold;
 
-impl Pass for Fold {
+impl Pass for ConstantFold {
     fn name(&self) -> &'static str {
-        "fold"
+        "constant-fold"
     }
 
     fn run(&self, graph: &mut Graph) {

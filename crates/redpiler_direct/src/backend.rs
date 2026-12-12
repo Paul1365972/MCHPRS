@@ -5,10 +5,10 @@ use mchprs_redpiler::extract::ExtractOptions;
 use mchprs_redpiler::graph_simulation;
 use mchprs_redpiler::nodes::Nodes;
 use mchprs_redpiler::passes::coalesce::Coalesce;
-use mchprs_redpiler::passes::fold::Fold;
+use mchprs_redpiler::passes::constant_coalesce::ConstantCoalesce;
+use mchprs_redpiler::passes::constant_fold::ConstantFold;
 use mchprs_redpiler::passes::prune_orphans::PruneOrphans;
 use mchprs_redpiler::passes::sort_links::SortLinks;
-use mchprs_redpiler::passes::unify_constants::UnifyConstants;
 use mchprs_redpiler::passes::Pass;
 use mchprs_redpiler::ports::WireOutputs;
 use mchprs_simulation::backend::{Backend, CompileContext, CompileError, CompileStep, Source};
@@ -66,8 +66,8 @@ impl GraphBackend for DirectBackend {
             return vec![Box::new(SortLinks)];
         }
         vec![
-            Box::new(Fold),
-            Box::new(UnifyConstants),
+            Box::new(ConstantFold),
+            Box::new(ConstantCoalesce),
             Box::new(PruneOrphans),
             Box::new(SortLinks),
             Box::new(Coalesce),

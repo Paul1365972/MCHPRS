@@ -1,4 +1,4 @@
-test_args "--passes=unify-constants --io-only"
+test_args "--passes=constant-coalesce --io-only"
 
 # A link moves to the strength 15 constant, longer by the strength its constant lacks, and the
 # shortest link per target and kind stays. A link too long to carry the weak constant's strength

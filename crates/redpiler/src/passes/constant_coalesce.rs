@@ -6,11 +6,11 @@ use smallvec::SmallVec;
 use tracing::trace;
 
 #[derive(Debug)]
-pub struct UnifyConstants;
+pub struct ConstantCoalesce;
 
-impl Pass for UnifyConstants {
+impl Pass for ConstantCoalesce {
     fn name(&self) -> &'static str {
-        "unify-constants"
+        "constant-coalesce"
     }
 
     fn run(&self, graph: &mut Graph) {

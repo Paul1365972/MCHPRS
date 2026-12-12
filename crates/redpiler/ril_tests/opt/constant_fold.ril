@@ -1,4 +1,4 @@
-test_args "--passes=fold"
+test_args "--passes=constant-fold"
 
 circuit @simple_input {
   %constant = constant(power=1) -> [%repeater1:0]

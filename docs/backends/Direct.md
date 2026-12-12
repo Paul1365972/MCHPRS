@@ -38,8 +38,8 @@ A build that is not order-dependent behaves as in vanilla, except for some build
 Without `--optimize`, `direct` runs only `sort-links`.
 With it, it runs these [passes](../Circuits.md#passes) in order:
 
-1. `fold`
-2. `unify-constants`
+1. `constant-fold`
+2. `constant-coalesce`
 3. `prune-orphans`
 4. `sort-links`
 5. `coalesce`
