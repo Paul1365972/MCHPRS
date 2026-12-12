@@ -152,7 +152,7 @@ impl TestRun {
         Ok(())
     }
 
-    fn stop(mut self, world: &World, circuit: &Circuit) -> Result<TestRun, Error> {
+    fn resume_in_interpreter(mut self, world: &World, circuit: &Circuit) -> Result<TestRun, Error> {
         let pending_ticks = sorted(complete_pending_ticks(
             &mut self.simulated_world,
             self.name,
@@ -267,7 +267,7 @@ fn check(
                     run.take_sounds();
                     run.end_tick(&world, circuit, &sounds, steps_played, moment)?;
                     match run.stops_after == Some(tick) {
-                        true => run.stop(&world, circuit),
+                        true => run.resume_in_interpreter(&world, circuit),
                         false => Ok(run),
                     }
                 });
