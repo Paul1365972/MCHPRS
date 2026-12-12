@@ -15,7 +15,7 @@ use mchprs_simulation::ticks::{Ran, SimulationError, Stop};
 use mchprs_simulation::watch::{BreakpointId, Hit, Watch};
 use mchprs_simulation::write_back::WriteBack;
 use mchprs_simulation::{
-    Blocks, Capabilities, ChangeScope, Command, End, Event, Run, Running, Simulation, Update,
+    Capabilities, ChangeScope, Command, End, Event, Run, Running, Simulation, Update,
 };
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
@@ -43,7 +43,7 @@ impl Counter {
     }
 }
 
-impl Simulation<Blocks> for Counter {
+impl Simulation<BlockPos> for Counter {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             breakpoints: true,
@@ -110,7 +110,7 @@ impl Simulation<Blocks> for Counter {
         Ok(Readback::Complete(self.write_back()))
     }
 
-    fn stop(mut self: Box<Self>) -> Result<End<Blocks>, SimulationError> {
+    fn stop(mut self: Box<Self>) -> Result<End<BlockPos>, SimulationError> {
         let mut changes = BlockChanges::default();
         self.show(ChangeScope::Observed, &mut changes)?;
         Ok(End {
@@ -119,20 +119,20 @@ impl Simulation<Blocks> for Counter {
         })
     }
 
-    fn start(self: Box<Self>) -> Result<Box<dyn Running<Blocks>>, SimulationError> {
+    fn start(self: Box<Self>) -> Result<Box<dyn Running<BlockPos>>, SimulationError> {
         stepper::start(self, "counter")
     }
 }
 
-fn start(counter: Counter) -> Box<dyn Running<Blocks>> {
+fn start(counter: Counter) -> Box<dyn Running<BlockPos>> {
     Box::new(counter).start().unwrap()
 }
 
 fn wait_for(
-    simulation: &mut dyn Running<Blocks>,
+    simulation: &mut dyn Running<BlockPos>,
     events: &mut Vec<Event<BlockPos>>,
     wanted: Event<BlockPos>,
-) -> Update<Blocks> {
+) -> Update<BlockPos> {
     loop {
         let update = simulation.wait().unwrap();
         events.extend(&update.events);
@@ -142,7 +142,7 @@ fn wait_for(
     }
 }
 
-fn shown(simulation: &mut dyn Running<Blocks>) -> Update<Blocks> {
+fn shown(simulation: &mut dyn Running<BlockPos>) -> Update<BlockPos> {
     simulation.send(Command::Show(ChangeScope::Observed));
     wait_for(
         simulation,

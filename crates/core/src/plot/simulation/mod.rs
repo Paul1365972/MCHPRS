@@ -13,7 +13,7 @@ use mchprs_simulation::layout::Layout;
 use mchprs_simulation::ports::Role;
 use mchprs_simulation::schedule::Schedule;
 use mchprs_simulation::watch::Watch;
-use mchprs_simulation::{Blocks, Capabilities, ChangeScope, Command, Event, Run, Running};
+use mchprs_simulation::{Capabilities, ChangeScope, Command, Event, Run, Running};
 use rustc_hash::FxHashSet;
 use std::mem;
 use std::sync::Arc;
@@ -88,7 +88,7 @@ pub struct Compiling {
 pub struct CompiledPlot {
     backend: BackendConfig,
     layout: Layout,
-    simulation: Box<dyn Running<Blocks>>,
+    simulation: Box<dyn Running<BlockPos>>,
     capabilities: Capabilities,
     before: Before,
     written: FxHashSet<BlockPos>,

@@ -1,16 +1,16 @@
 use super::block_map::BlockMap;
-use crate::nodes::Nodes;
+use crate::circuit::NodeId;
 use mchprs_blocks::BlockPos;
 use mchprs_redstone::input::InputError;
 use mchprs_simulation::block_changes::BlockChanges;
 use mchprs_simulation::ticks::SimulationError;
-use mchprs_simulation::{Blocks, Capabilities, Command, End, Event, Running, Update};
+use mchprs_simulation::{Capabilities, Command, End, Event, Running, Update};
 use std::mem;
 
 /// A circuit's running simulation, addressed by the positions of its blocks. An input at a
 /// position without a component is refused at once.
 pub(super) struct GraphRunning {
-    running: Box<dyn Running<Nodes>>,
+    running: Box<dyn Running<NodeId>>,
     blocks: BlockMap,
     refused: Vec<BlockPos>,
     ticks: u64,
@@ -19,7 +19,7 @@ pub(super) struct GraphRunning {
 
 impl GraphRunning {
     pub(super) fn new(
-        running: Box<dyn Running<Nodes>>,
+        running: Box<dyn Running<NodeId>>,
         blocks: BlockMap,
         ticks: u64,
     ) -> GraphRunning {
@@ -32,7 +32,7 @@ impl GraphRunning {
         }
     }
 
-    fn on_blocks(&mut self, update: Option<Update<Nodes>>) -> Update<Blocks> {
+    fn on_blocks(&mut self, update: Option<Update<NodeId>>) -> Update<BlockPos> {
         let refused = mem::take(&mut self.refused).into_iter();
         let mut events: Vec<_> = refused
             .map(|pos| Event::Refused(pos, InputError::NotAnInput))
@@ -63,7 +63,7 @@ impl GraphRunning {
     }
 }
 
-impl Running<Blocks> for GraphRunning {
+impl Running<BlockPos> for GraphRunning {
     fn capabilities(&self) -> Capabilities {
         self.running.capabilities()
     }
@@ -82,7 +82,7 @@ impl Running<Blocks> for GraphRunning {
         self.running.send(command);
     }
 
-    fn poll(&mut self) -> Result<Option<Update<Blocks>>, SimulationError> {
+    fn poll(&mut self) -> Result<Option<Update<BlockPos>>, SimulationError> {
         let update = self.running.poll()?;
         if update.is_none() && self.refused.is_empty() {
             return Ok(None);
@@ -90,7 +90,7 @@ impl Running<Blocks> for GraphRunning {
         Ok(Some(self.on_blocks(update)))
     }
 
-    fn wait(&mut self) -> Result<Update<Blocks>, SimulationError> {
+    fn wait(&mut self) -> Result<Update<BlockPos>, SimulationError> {
         let update = match self.refused.is_empty() {
             true => Some(self.running.wait()?),
             false => None,
@@ -98,7 +98,7 @@ impl Running<Blocks> for GraphRunning {
         Ok(self.on_blocks(update))
     }
 
-    fn stop(self: Box<Self>) -> Result<End<Blocks>, SimulationError> {
+    fn stop(self: Box<Self>) -> Result<End<BlockPos>, SimulationError> {
         let GraphRunning {
             running,
             mut blocks,

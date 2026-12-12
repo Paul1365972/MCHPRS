@@ -4,16 +4,16 @@ use crate::handle::{self, Request, Updates};
 use crate::input::ApplyInputError;
 use crate::schedule::{Chunk, Schedule};
 use crate::ticks::SimulationError;
-use crate::{ChangeScope, Command, Event, Running, Simulation, Space, Update};
+use crate::{Address, ChangeScope, Command, Event, Running, Simulation, Update};
 use std::mem;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Instant;
 
 /// Fails where no thread can be spawned.
-pub fn start<S: Space>(
-    simulation: Box<dyn Simulation<S>>,
+pub fn start<A: Address>(
+    simulation: Box<dyn Simulation<A>>,
     name: &str,
-) -> Result<Box<dyn Running<S>>, SimulationError> {
+) -> Result<Box<dyn Running<A>>, SimulationError> {
     let capabilities = simulation.capabilities();
     handle::spawn(name, capabilities, move |requests, updates| {
         let stepper = Stepper {
@@ -27,16 +27,16 @@ pub fn start<S: Space>(
     })
 }
 
-struct Stepper<S: Space> {
-    simulation: Box<dyn Simulation<S>>,
+struct Stepper<A: Address> {
+    simulation: Box<dyn Simulation<A>>,
     schedule: Schedule,
-    pending: Update<S>,
+    pending: Update<A>,
     landed: bool,
-    updates: Updates<S>,
+    updates: Updates<A>,
 }
 
-impl<S: Space> Stepper<S> {
-    fn serve(mut self, requests: &Receiver<Request<S>>) -> Result<(), SimulationError> {
+impl<A: Address> Stepper<A> {
+    fn serve(mut self, requests: &Receiver<Request<A>>) -> Result<(), SimulationError> {
         let mut now = Instant::now();
         loop {
             let request = match self.schedule.next_tick() {
@@ -81,11 +81,7 @@ impl<S: Space> Stepper<S> {
         }
     }
 
-    fn handle(
-        &mut self,
-        command: Command<S::Address>,
-        now: Instant,
-    ) -> Result<(), SimulationError> {
+    fn handle(&mut self, command: Command<A>, now: Instant) -> Result<(), SimulationError> {
         let events = &mut self.pending.events;
         match command {
             Command::Pause => self.schedule.pause(events),

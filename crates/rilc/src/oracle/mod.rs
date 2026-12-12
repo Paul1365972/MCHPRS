@@ -17,7 +17,7 @@ pub mod trace;
 
 use mchprs_redpiler::circuit::{Circuit, InputKinds, Link, NodeId};
 use mchprs_redpiler::graph::{LinkKind, NodeKind, NodeState};
-use mchprs_redpiler::nodes::{Changes, Nodes};
+use mchprs_redpiler::nodes::Changes;
 use mchprs_redstone::input::Input;
 use mchprs_redstone::tick_queue::TickPriority;
 use mchprs_simulation::ticks::SimulationError;
@@ -242,7 +242,7 @@ impl<'a> Oracle<'a> {
     }
 }
 
-pub fn play(simulation: &mut dyn Simulation<Nodes>, step: Step) -> Result<(), SimulationError> {
+pub fn play(simulation: &mut dyn Simulation<NodeId>, step: Step) -> Result<(), SimulationError> {
     match step {
         Step::Input(node, input) => Ok(simulation.apply_input(node, input)?),
         Step::Tick => simulation.run(1).map(drop),

@@ -8,7 +8,7 @@ use mchprs_blocks::signal_strength::UncappedSignalStrength;
 use mchprs_blocks::BlockPos;
 use mchprs_redpiler::circuit::{Circuit, NodeId};
 use mchprs_redpiler::graph::{Graph, NodeIdx, NodeKind, NodeState};
-use mchprs_redpiler::nodes::{Changes, Nodes};
+use mchprs_redpiler::nodes::Changes;
 use mchprs_redstone::input::Input;
 use mchprs_redstone::sound::Sound;
 use mchprs_ril::{ast, component};
@@ -181,7 +181,7 @@ impl Run for WorldRun {
 
 struct CircuitRun {
     circuit: Circuit,
-    simulation: Box<dyn Simulation<Nodes>>,
+    simulation: Box<dyn Simulation<NodeId>>,
     targets: Vec<Target>,
     nodes: Vec<NodeId>,
     states: Vec<NodeState>,

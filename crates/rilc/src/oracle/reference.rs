@@ -1,5 +1,6 @@
 use super::trace::PendingTicks;
 use mchprs_blocks::signal_strength::SignalStrength;
+use mchprs_blocks::BlockPos;
 use mchprs_redpiler::backend::{GraphBackend, GraphContext};
 use mchprs_redpiler::behavior::AcceptedInput;
 use mchprs_redpiler::behavior::{InputStrengths, Outcome, Pending};
@@ -7,7 +8,7 @@ use mchprs_redpiler::circuit::{Circuit, InputKinds, Link, NodeId};
 use mchprs_redpiler::extract::ExtractOptions;
 use mchprs_redpiler::graph::{LinkKind, NodeState};
 use mchprs_redpiler::graph_simulation;
-use mchprs_redpiler::nodes::{Changes, Nodes, Snapshot};
+use mchprs_redpiler::nodes::{Changes, Snapshot};
 use mchprs_redstone::input::Input;
 use mchprs_redstone::tick_queue::{PendingTick, TickPriority};
 use mchprs_ril::extraction;
@@ -18,7 +19,7 @@ use mchprs_simulation::readback::Readback;
 use mchprs_simulation::stepper;
 use mchprs_simulation::ticks::{settle_until_hit, Ran, SimulationError};
 use mchprs_simulation::watch::Watch;
-use mchprs_simulation::{Blocks, Capabilities, ChangeScope, End, Running, Simulation};
+use mchprs_simulation::{Capabilities, ChangeScope, End, Running, Simulation};
 use mchprs_syntax::flag::{Flag, FlagValues};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -42,7 +43,7 @@ impl Backend for ReferenceBackend {
         source: &Source<'_>,
         flags: &FlagValues,
         context: &mut CompileContext<'_>,
-    ) -> Result<(Box<dyn Simulation<Blocks>>, Layout), CompileError> {
+    ) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), CompileError> {
         graph_simulation::compile(self, source, flags, context)
     }
 }
@@ -57,7 +58,7 @@ impl GraphBackend for ReferenceBackend {
         circuit: &Circuit,
         _: &FlagValues,
         context: &mut GraphContext<'_>,
-    ) -> Result<Box<dyn Simulation<Nodes>>, CompileError> {
+    ) -> Result<Box<dyn Simulation<NodeId>>, CompileError> {
         context.report(CompileStep::single("Building the engine"))?;
         Ok(Box::new(ReferenceEngine::new(circuit)))
     }
@@ -339,7 +340,7 @@ impl ReferenceEngine {
     }
 }
 
-impl Simulation<Nodes> for ReferenceEngine {
+impl Simulation<NodeId> for ReferenceEngine {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             breakpoints: false,
@@ -397,7 +398,7 @@ impl Simulation<Nodes> for ReferenceEngine {
         Ok(Readback::Complete(self.complete_snapshot()))
     }
 
-    fn stop(mut self: Box<Self>) -> Result<End<Nodes>, SimulationError> {
+    fn stop(mut self: Box<Self>) -> Result<End<NodeId>, SimulationError> {
         let mut changes = Changes::default();
         self.show(ChangeScope::Observed, &mut changes)?;
         Ok(End {
@@ -406,7 +407,7 @@ impl Simulation<Nodes> for ReferenceEngine {
         })
     }
 
-    fn start(self: Box<Self>) -> Result<Box<dyn Running<Nodes>>, SimulationError> {
+    fn start(self: Box<Self>) -> Result<Box<dyn Running<NodeId>>, SimulationError> {
         stepper::start(self, "reference")
     }
 }

@@ -1,7 +1,7 @@
 use crate::block_node::apply_state;
 use crate::circuit::{Circuit, NodeId};
 use crate::graph::{NodeKind, NodeState};
-use crate::nodes::{Changes, Nodes, Snapshot};
+use crate::nodes::{Changes, Snapshot};
 use mchprs_blocks::block_entities::BlockEntity;
 use mchprs_blocks::blocks::Block;
 use mchprs_blocks::region::Region;
@@ -11,7 +11,7 @@ use mchprs_simulation::block_changes::BlockChanges;
 use mchprs_simulation::layout::{Component, Layout};
 use mchprs_simulation::watch::{Bit, Breakpoint, Watch};
 use mchprs_simulation::write_back::WriteBack;
-use mchprs_simulation::{Blocks, End};
+use mchprs_simulation::End;
 use rustc_hash::FxHashMap;
 
 type NodeBlocks = Box<[(BlockPos, Block)]>;
@@ -141,7 +141,7 @@ impl BlockMap {
         }
     }
 
-    pub fn end(&mut self, end: End<Nodes>) -> End<Blocks> {
+    pub fn end(&mut self, end: End<NodeId>) -> End<BlockPos> {
         let mut changes = BlockChanges::default();
         self.record(&end.changes, &mut changes);
         End {

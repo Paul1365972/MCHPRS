@@ -4,17 +4,17 @@ use crate::Error;
 use anyhow::{anyhow, bail};
 use mchprs_backends::vanilla::VanillaBackend;
 use mchprs_backends::GRAPH_BACKENDS;
+use mchprs_blocks::BlockPos;
 use mchprs_redpiler::backend::{GraphBackend, GraphContext};
-use mchprs_redpiler::circuit::Circuit;
+use mchprs_redpiler::circuit::{Circuit, NodeId};
 use mchprs_redpiler::graph::Graph;
 use mchprs_redpiler::graph_simulation;
-use mchprs_redpiler::nodes::Nodes;
 use mchprs_redpiler::ports::WireOutputs;
 use mchprs_ril::passes::{self, PASSES};
 use mchprs_simulation::backend::{Backend, CompileContext};
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::simulated_world::SimulatedWorld;
-use mchprs_simulation::{Blocks, Simulation};
+use mchprs_simulation::Simulation;
 use mchprs_syntax::flag::FlagValues;
 use std::fmt;
 
@@ -62,7 +62,7 @@ impl BackendConfig {
         self.backend.flags()
     }
 
-    pub fn compile(&self, world: &World) -> Result<(Box<dyn Simulation<Blocks>>, Layout), Error> {
+    pub fn compile(&self, world: &World) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), Error> {
         let source = input::source(world);
         if self.passes.is_none() {
             return Ok(self
@@ -114,13 +114,13 @@ impl BackendConfig {
         Ok(graph)
     }
 
-    pub fn build(&self, graph: Graph) -> Result<(Circuit, Box<dyn Simulation<Nodes>>), Error> {
+    pub fn build(&self, graph: Graph) -> Result<(Circuit, Box<dyn Simulation<NodeId>>), Error> {
         let circuit = Circuit::new(self.circuit_graph(graph, &mut GraphContext::silent())?)?;
         let simulation = self.build_circuit(&circuit)?;
         Ok((circuit, simulation))
     }
 
-    pub fn build_circuit(&self, circuit: &Circuit) -> Result<Box<dyn Simulation<Nodes>>, Error> {
+    pub fn build_circuit(&self, circuit: &Circuit) -> Result<Box<dyn Simulation<NodeId>>, Error> {
         let backend = self.circuit_backend()?;
         Ok(backend.build(circuit, self.flags(), &mut GraphContext::silent())?)
     }

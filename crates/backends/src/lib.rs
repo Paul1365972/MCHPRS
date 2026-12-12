@@ -2,12 +2,13 @@
 pub mod vanilla;
 
 use mchprs_blocks::block_volume::BlockVolume;
+use mchprs_blocks::BlockPos;
 #[cfg(feature = "graph")]
 use mchprs_redpiler::backend::GraphBackend;
 use mchprs_simulation::backend::{Backend, CompileContext, CompileError, Source};
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::simulated_world::SimulatedWorld;
-use mchprs_simulation::{Blocks, Simulation};
+use mchprs_simulation::Simulation;
 use mchprs_syntax::flag::{Flag, FlagValues, InvalidFlags};
 use std::fmt;
 
@@ -100,7 +101,7 @@ impl BackendConfig {
         &self,
         source: &Source<'_>,
         context: &mut CompileContext<'_>,
-    ) -> Result<(Box<dyn Simulation<Blocks>>, Layout), CompileError> {
+    ) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), CompileError> {
         self.backend.compile(source, &self.flags, context)
     }
 

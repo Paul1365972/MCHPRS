@@ -6,7 +6,7 @@ use mchprs_blocks::BlockPos;
 use mchprs_redstone::tick_queue::TickEntry;
 use mchprs_simulation::backend::{CompileContext, CompileStep, Source};
 use mchprs_simulation::layout::Layout;
-use mchprs_simulation::{Blocks, Running};
+use mchprs_simulation::Running;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -22,7 +22,7 @@ pub struct CompileJob {
 
 /// A simulation that runs by itself, started on the compile thread.
 pub struct Compilation {
-    pub simulation: Box<dyn Running<Blocks>>,
+    pub simulation: Box<dyn Running<BlockPos>>,
     pub layout: Layout,
 }
 

@@ -14,7 +14,7 @@ use mchprs_ril::ast;
 use mchprs_simulation::component::strength_at;
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::ports::Role;
-use mchprs_simulation::{ChangeScope, Command, Event, Run, Running, Space, Update};
+use mchprs_simulation::{Address, ChangeScope, Command, Event, Run, Running, Update};
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -121,15 +121,15 @@ struct Timed {
 }
 
 /// Returns what was shown, ending with everything when `shows_outputs`.
-fn time<S: Space>(
-    mut running: Box<dyn Running<S>>,
-    inputs: &[Option<S::Address>],
+fn time<A: Address>(
+    mut running: Box<dyn Running<A>>,
+    inputs: &[Option<A>],
     script: &Script,
     unlimited: Option<Duration>,
     shows_outputs: bool,
-) -> Result<(Timed, S::Changes), Error> {
+) -> Result<(Timed, A::Changes), Error> {
     let started = Instant::now();
-    let mut shown = S::Changes::default();
+    let mut shown = A::Changes::default();
     let mut ticking = Duration::ZERO;
     for (step, input) in script.steps.iter().zip(inputs) {
         if let (Some(action), Some(at)) = (&step.action, input) {
@@ -169,11 +169,11 @@ fn time<S: Space>(
     Ok((timed, shown))
 }
 
-fn wait_for<S: Space>(
-    running: &mut dyn Running<S>,
-    wanted: Event<S::Address>,
-    shown: &mut S::Changes,
-) -> Result<Update<S>, Error> {
+fn wait_for<A: Address>(
+    running: &mut dyn Running<A>,
+    wanted: Event<A>,
+    shown: &mut A::Changes,
+) -> Result<Update<A>, Error> {
     loop {
         let mut update = running.wait()?;
         shown.extend([std::mem::take(&mut update.changes)]);

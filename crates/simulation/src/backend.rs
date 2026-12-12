@@ -1,7 +1,7 @@
 use crate::layout::Layout;
 use crate::ports::Role;
 use crate::ticks::SimulationError;
-use crate::{Blocks, Simulation};
+use crate::Simulation;
 use mchprs_blocks::block_store::BlockView;
 use mchprs_blocks::region::Region;
 use mchprs_blocks::BlockPos;
@@ -21,7 +21,7 @@ pub trait Backend: Send + Sync {
         source: &Source<'_>,
         flags: &FlagValues,
         context: &mut CompileContext<'_>,
-    ) -> Result<(Box<dyn Simulation<Blocks>>, Layout), CompileError>;
+    ) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), CompileError>;
 }
 
 #[derive(Debug, thiserror::Error)]

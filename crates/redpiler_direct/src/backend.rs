@@ -1,9 +1,9 @@
 use crate::engine::DirectEngine;
+use mchprs_blocks::BlockPos;
 use mchprs_redpiler::backend::{GraphBackend, GraphContext};
-use mchprs_redpiler::circuit::Circuit;
+use mchprs_redpiler::circuit::{Circuit, NodeId};
 use mchprs_redpiler::extract::ExtractOptions;
 use mchprs_redpiler::graph_simulation;
-use mchprs_redpiler::nodes::Nodes;
 use mchprs_redpiler::passes::coalesce::Coalesce;
 use mchprs_redpiler::passes::constant_coalesce::ConstantCoalesce;
 use mchprs_redpiler::passes::constant_fold::ConstantFold;
@@ -13,7 +13,7 @@ use mchprs_redpiler::passes::Pass;
 use mchprs_redpiler::ports::WireOutputs;
 use mchprs_simulation::backend::{Backend, CompileContext, CompileError, CompileStep, Source};
 use mchprs_simulation::layout::Layout;
-use mchprs_simulation::{Blocks, Simulation};
+use mchprs_simulation::Simulation;
 use mchprs_syntax::flag::{Flag, FlagValues};
 
 const OPTIMIZE: Flag = Flag::switch("optimize", Some('o'), "Optimize the circuit");
@@ -47,7 +47,7 @@ impl Backend for DirectBackend {
         source: &Source<'_>,
         flags: &FlagValues,
         context: &mut CompileContext<'_>,
-    ) -> Result<(Box<dyn Simulation<Blocks>>, Layout), CompileError> {
+    ) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), CompileError> {
         graph_simulation::compile(self, source, flags, context)
     }
 }
@@ -79,7 +79,7 @@ impl GraphBackend for DirectBackend {
         circuit: &Circuit,
         _: &FlagValues,
         context: &mut GraphContext<'_>,
-    ) -> Result<Box<dyn Simulation<Nodes>>, CompileError> {
+    ) -> Result<Box<dyn Simulation<NodeId>>, CompileError> {
         context.report(CompileStep::single("Building the engine"))?;
         Ok(Box::new(DirectEngine::new(circuit)?))
     }

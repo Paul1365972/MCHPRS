@@ -2,10 +2,10 @@ pub mod block_map;
 mod running;
 
 use crate::backend::{GraphBackend, GraphContext};
-use crate::circuit::{Circuit, InvalidCircuit};
+use crate::circuit::{Circuit, InvalidCircuit, NodeId};
 use crate::extract;
 use crate::graph::Graph;
-use crate::nodes::{Changes, Nodes};
+use crate::nodes::Changes;
 use block_map::BlockMap;
 use mchprs_blocks::BlockPos;
 use mchprs_redstone::input::{Input, InputError};
@@ -17,7 +17,7 @@ use mchprs_simulation::readback::Readback;
 use mchprs_simulation::ticks::{Ran, SimulationError};
 use mchprs_simulation::watch::Watch;
 use mchprs_simulation::write_back::WriteBack;
-use mchprs_simulation::{Blocks, Capabilities, ChangeScope, End, Running, Simulation};
+use mchprs_simulation::{Capabilities, ChangeScope, End, Running, Simulation};
 use mchprs_syntax::flag::FlagValues;
 use running::GraphRunning;
 
@@ -26,7 +26,7 @@ pub fn compile(
     source: &Source<'_>,
     flags: &FlagValues,
     context: &mut CompileContext<'_>,
-) -> Result<(Box<dyn Simulation<Blocks>>, Layout), CompileError> {
+) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), CompileError> {
     let context = &mut GraphContext::new(context.reborrow());
     let mut graph = extract(backend, source, flags, context)?;
     backend.optimize(&mut graph, flags, context)?;
@@ -59,7 +59,7 @@ pub fn build(
     source: &Source<'_>,
     flags: &FlagValues,
     context: &mut GraphContext<'_>,
-) -> Result<(Box<dyn Simulation<Blocks>>, Layout), CompileError> {
+) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), CompileError> {
     let circuit = Circuit::new(graph)?;
     let simulation = backend.build(&circuit, flags, context)?;
     let blocks = BlockMap::new(circuit, source.region);
@@ -69,11 +69,11 @@ pub fn build(
 
 /// A circuit's stepped simulation, addressed by the positions of its blocks.
 struct GraphSimulation {
-    simulation: Box<dyn Simulation<Nodes>>,
+    simulation: Box<dyn Simulation<NodeId>>,
     blocks: BlockMap,
 }
 
-impl Simulation<Blocks> for GraphSimulation {
+impl Simulation<BlockPos> for GraphSimulation {
     fn capabilities(&self) -> Capabilities {
         self.simulation.capabilities()
     }
@@ -115,7 +115,7 @@ impl Simulation<Blocks> for GraphSimulation {
         Ok(state.map(|snapshot| self.blocks.write_back(&snapshot)))
     }
 
-    fn stop(self: Box<Self>) -> Result<End<Blocks>, SimulationError> {
+    fn stop(self: Box<Self>) -> Result<End<BlockPos>, SimulationError> {
         let GraphSimulation {
             simulation,
             mut blocks,
@@ -123,7 +123,7 @@ impl Simulation<Blocks> for GraphSimulation {
         Ok(blocks.end(simulation.stop()?))
     }
 
-    fn start(self: Box<Self>) -> Result<Box<dyn Running<Blocks>>, SimulationError> {
+    fn start(self: Box<Self>) -> Result<Box<dyn Running<BlockPos>>, SimulationError> {
         let GraphSimulation { simulation, blocks } = *self;
         let ticks = simulation.ticks();
         let running = simulation.start()?;

@@ -10,7 +10,7 @@ use crate::{Error, Outcome};
 use anyhow::{bail, Context};
 use mchprs_redpiler::circuit::{Circuit, NodeId};
 use mchprs_redpiler::graph::NodeState;
-use mchprs_redpiler::nodes::{Changes, Nodes};
+use mchprs_redpiler::nodes::Changes;
 use mchprs_ril::component;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::Simulation;
@@ -20,7 +20,7 @@ const TICKS: u64 = 200;
 
 struct Playing<'a> {
     name: String,
-    simulation: Box<dyn Simulation<Nodes>>,
+    simulation: Box<dyn Simulation<NodeId>>,
     tracer: Tracer<'a>,
     reported_states: Vec<NodeState>,
 }

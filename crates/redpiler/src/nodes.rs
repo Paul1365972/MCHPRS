@@ -1,15 +1,11 @@
 use crate::circuit::NodeId;
 use crate::graph::NodeState;
 use mchprs_redstone::tick_queue::PendingTick;
-use mchprs_simulation::Space;
+use mchprs_simulation::Address;
 use serde::{Deserialize, Serialize};
 
-/// A circuit, addressed by node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Nodes;
-
-impl Space for Nodes {
-    type Address = NodeId;
+/// A circuit is addressed by node.
+impl Address for NodeId {
     type Changes = Changes;
     type State = Snapshot;
 }

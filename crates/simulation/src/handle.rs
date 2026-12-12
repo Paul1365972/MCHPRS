@@ -1,26 +1,26 @@
 //! The owner's end of a simulation that runs on a thread of its own.
 
 use crate::ticks::SimulationError;
-use crate::{Capabilities, Command, End, Running, Space, Update};
+use crate::{Address, Capabilities, Command, End, Running, Update};
 use anyhow::anyhow;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 
-pub type Updates<S> = Sender<Result<Update<S>, SimulationError>>;
+pub type Updates<A> = Sender<Result<Update<A>, SimulationError>>;
 
-pub enum Request<S: Space> {
-    Command(Command<S::Address>),
+pub enum Request<A: Address> {
+    Command(Command<A>),
     /// Answered once the simulation has ended.
-    Stop(Sender<Result<End<S>, SimulationError>>),
+    Stop(Sender<Result<End<A>, SimulationError>>),
 }
 
 /// Runs `serve` on a thread named `name`. An error it returns reaches the owner after every update
 /// it sent.
-pub fn spawn<S: Space>(
+pub fn spawn<A: Address>(
     name: &str,
     capabilities: Capabilities,
-    serve: impl FnOnce(Receiver<Request<S>>, Updates<S>) -> Result<(), SimulationError> + Send + 'static,
-) -> Result<Box<dyn Running<S>>, SimulationError> {
+    serve: impl FnOnce(Receiver<Request<A>>, Updates<A>) -> Result<(), SimulationError> + Send + 'static,
+) -> Result<Box<dyn Running<A>>, SimulationError> {
     let (requests, request_receiver) = mpsc::channel();
     let (update_sender, updates) = mpsc::channel();
     thread::Builder::new()
@@ -38,30 +38,30 @@ pub fn spawn<S: Space>(
     }))
 }
 
-struct Handle<S: Space> {
+struct Handle<A: Address> {
     capabilities: Capabilities,
-    requests: Sender<Request<S>>,
-    updates: Receiver<Result<Update<S>, SimulationError>>,
+    requests: Sender<Request<A>>,
+    updates: Receiver<Result<Update<A>, SimulationError>>,
 }
 
-impl<S: Space> Handle<S> {
+impl<A: Address> Handle<A> {
     fn ended(&self) -> SimulationError {
         let error = self.updates.try_iter().find_map(Result::err);
         error.unwrap_or_else(|| anyhow!("the thread of the simulation ended"))
     }
 }
 
-impl<S: Space> Running<S> for Handle<S> {
+impl<A: Address> Running<A> for Handle<A> {
     fn capabilities(&self) -> Capabilities {
         self.capabilities
     }
 
-    fn send(&mut self, command: Command<S::Address>) {
+    fn send(&mut self, command: Command<A>) {
         let _ = self.requests.send(Request::Command(command));
     }
 
-    fn poll(&mut self) -> Result<Option<Update<S>>, SimulationError> {
-        let mut merged: Option<Update<S>> = None;
+    fn poll(&mut self) -> Result<Option<Update<A>>, SimulationError> {
+        let mut merged: Option<Update<A>> = None;
         loop {
             let update = match self.updates.try_recv() {
                 Ok(update) => update?,
@@ -75,7 +75,7 @@ impl<S: Space> Running<S> for Handle<S> {
         }
     }
 
-    fn wait(&mut self) -> Result<Update<S>, SimulationError> {
+    fn wait(&mut self) -> Result<Update<A>, SimulationError> {
         let mut update = match self.updates.recv() {
             Ok(update) => update?,
             Err(_) => return Err(self.ended()),
@@ -86,14 +86,14 @@ impl<S: Space> Running<S> for Handle<S> {
         Ok(update)
     }
 
-    fn stop(self: Box<Self>) -> Result<End<S>, SimulationError> {
+    fn stop(self: Box<Self>) -> Result<End<A>, SimulationError> {
         let (reply, ended) = mpsc::channel();
         let _ = self.requests.send(Request::Stop(reply));
         let Ok(end) = ended.recv() else {
             return Err(self.ended());
         };
         let mut end = end?;
-        let mut unshown = S::Changes::default();
+        let mut unshown = A::Changes::default();
         for update in self.updates.try_iter() {
             unshown.extend([update?.changes]);
         }

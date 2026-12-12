@@ -11,7 +11,7 @@ use mchprs_simulation::backend::CompileError;
 use mchprs_simulation::block_changes::BlockChanges;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::ticks::SimulationError;
-use mchprs_simulation::{Blocks, ChangeScope, Command, Event, Update};
+use mchprs_simulation::{ChangeScope, Command, Event, Update};
 use rustc_hash::FxHashSet;
 use std::collections::HashSet;
 use std::mem;
@@ -225,7 +225,7 @@ impl Plot {
         self.world.redstone.ticks = TickQueue::new(before.ticks);
     }
 
-    fn apply_update(&mut self, update: Update<Blocks>) {
+    fn apply_update(&mut self, update: Update<BlockPos>) {
         let PlotSimulation::Compiled(compiled) = &mut self.simulation else {
             return;
         };

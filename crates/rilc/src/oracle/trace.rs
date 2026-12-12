@@ -1,7 +1,7 @@
 use super::{play, Step};
 use mchprs_redpiler::circuit::{Circuit, NodeId};
 use mchprs_redpiler::graph::NodeState;
-use mchprs_redpiler::nodes::{Changes, Nodes, Snapshot};
+use mchprs_redpiler::nodes::{Changes, Snapshot};
 use mchprs_redstone::tick_queue::PendingTick;
 use mchprs_simulation::readback::Readback;
 use mchprs_simulation::ticks::SimulationError;
@@ -120,7 +120,7 @@ pub struct Tracer<'a> {
 
 impl<'a> Tracer<'a> {
     pub fn new(
-        simulation: &mut dyn Simulation<Nodes>,
+        simulation: &mut dyn Simulation<NodeId>,
         circuit: &Circuit,
         observed: &'a [NodeId],
         contents: TraceContents,
@@ -137,7 +137,7 @@ impl<'a> Tracer<'a> {
 
     pub fn play(
         &mut self,
-        simulation: &mut dyn Simulation<Nodes>,
+        simulation: &mut dyn Simulation<NodeId>,
         step: Step,
     ) -> Result<Changes, TraceError> {
         play(simulation, step)?;
@@ -150,7 +150,7 @@ impl<'a> Tracer<'a> {
 
     fn see(
         &mut self,
-        simulation: &mut dyn Simulation<Nodes>,
+        simulation: &mut dyn Simulation<NodeId>,
         tick_ended: bool,
     ) -> Result<(), TraceError> {
         let Readback::Complete(snapshot) = simulation.read()? else {
@@ -170,7 +170,7 @@ impl<'a> Tracer<'a> {
 }
 
 pub fn trace(
-    simulation: &mut dyn Simulation<Nodes>,
+    simulation: &mut dyn Simulation<NodeId>,
     circuit: &Circuit,
     observed: &[NodeId],
     contents: TraceContents,

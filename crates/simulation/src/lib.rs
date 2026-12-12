@@ -24,19 +24,14 @@ use mchprs_redstone::input::{Input, InputError};
 use std::fmt::Debug;
 use std::time::Duration;
 
-/// What a simulation is addressed by and what it reports.
-pub trait Space: 'static {
-    type Address: Copy + Debug + PartialEq + Send;
+/// What a simulation is addressed by, which fixes what it reports.
+pub trait Address: Copy + Debug + PartialEq + Send + 'static {
     type Changes: Debug + Clone + Default + PartialEq + Send + Extend<Self::Changes>;
     type State: Debug + Clone + PartialEq + Send;
 }
 
-/// A plot, addressed by block position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Blocks;
-
-impl Space for Blocks {
-    type Address = BlockPos;
+/// A plot is addressed by block position.
+impl Address for BlockPos {
     type Changes = BlockChanges;
     type State = WriteBack;
 }
@@ -44,7 +39,7 @@ impl Space for Blocks {
 /// A compiled circuit that the caller steps. Ticks run only inside `run` and `settle`, and it keeps
 /// no clock, so a build without threads can use it. Speed is never measured here: only the running
 /// form shows the speed the game sees.
-pub trait Simulation<S: Space>: Send {
+pub trait Simulation<A: Address>: Send {
     fn capabilities(&self) -> Capabilities;
 
     /// Ticks run since it was compiled.
@@ -55,54 +50,54 @@ pub trait Simulation<S: Space>: Send {
 
     fn settle(&mut self, limit: u64) -> Result<Ran, SimulationError>;
 
-    fn apply_input(&mut self, at: S::Address, input: Input) -> Result<(), ApplyInputError>;
+    fn apply_input(&mut self, at: A, input: Input) -> Result<(), ApplyInputError>;
 
-    fn watch(&mut self, watch: Watch<S::Address>) -> Result<(), SimulationError>;
+    fn watch(&mut self, watch: Watch<A>) -> Result<(), SimulationError>;
 
     /// Appends what `scope` asks for.
-    fn show(&mut self, scope: ChangeScope, changes: &mut S::Changes)
+    fn show(&mut self, scope: ChangeScope, changes: &mut A::Changes)
         -> Result<(), SimulationError>;
 
     /// The whole state it reached, read without changing anything.
-    fn read(&mut self) -> Result<Readback<S::State>, SimulationError>;
+    fn read(&mut self) -> Result<Readback<A::State>, SimulationError>;
 
-    fn stop(self: Box<Self>) -> Result<End<S>, SimulationError>;
+    fn stop(self: Box<Self>) -> Result<End<A>, SimulationError>;
 
     /// Lets it run by itself from here, paused, with its state, pending ticks, watches and tick
     /// count. The backend decides how. Fails where no thread can be spawned.
-    fn start(self: Box<Self>) -> Result<Box<dyn Running<S>>, SimulationError>;
+    fn start(self: Box<Self>) -> Result<Box<dyn Running<A>>, SimulationError>;
 }
 
 /// A compiled circuit that runs by itself. It owns its threads and its timing, and decides how
 /// many ticks run and when. One owner holds it, on any thread. An `Err` is final: the simulation
 /// is gone. Dropping it ends it without waiting. Speed is measured here, never on the stepped
 /// form.
-pub trait Running<S: Space>: Send {
+pub trait Running<A: Address>: Send {
     /// What this simulation can do. The owner sends only what they allow.
     fn capabilities(&self) -> Capabilities;
 
     /// Never waits. Commands take effect in the order sent, each at a tick boundary. While paused
     /// no tick runs: an input followed by a run of n ticks runs exactly n ticks after the input, on
     /// every backend.
-    fn send(&mut self, command: Command<S::Address>);
+    fn send(&mut self, command: Command<A>);
 
     /// Never waits. Returns the updates that arrived since the last call, merged.
-    fn poll(&mut self) -> Result<Option<Update<S>>, SimulationError>;
+    fn poll(&mut self) -> Result<Option<Update<A>>, SimulationError>;
 
     /// Waits for the next update. Call it only when one is owed: after `Show`, or while a run with
     /// a goal runs.
-    fn wait(&mut self) -> Result<Update<S>, SimulationError>;
+    fn wait(&mut self) -> Result<Update<A>, SimulationError>;
 
     /// Ends the simulation at the next tick boundary.
-    fn stop(self: Box<Self>) -> Result<End<S>, SimulationError>;
+    fn stop(self: Box<Self>) -> Result<End<A>, SimulationError>;
 }
 
 /// What a simulation leaves when it stops.
 #[derive(Debug, Clone, PartialEq)]
-pub struct End<S: Space> {
+pub struct End<A: Address> {
     /// What changed and was not shown yet.
-    pub changes: S::Changes,
-    pub state: Readback<S::State>,
+    pub changes: A::Changes,
+    pub state: Readback<A::State>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,19 +147,19 @@ pub enum ChangeScope {
 /// What happened since the previous update. An update arrives in answer to `Show`, and unasked
 /// when it carries an event or an input landed.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Update<S: Space> {
-    pub changes: S::Changes,
+pub struct Update<A: Address> {
+    pub changes: A::Changes,
     /// Ticks run since the simulation was compiled.
     pub ticks: u64,
-    pub events: Vec<Event<S::Address>>,
+    pub events: Vec<Event<A>>,
     /// A rate is not reached.
     pub behind: bool,
 }
 
-impl<S: Space> Default for Update<S> {
-    fn default() -> Update<S> {
+impl<A: Address> Default for Update<A> {
+    fn default() -> Update<A> {
         Update {
-            changes: S::Changes::default(),
+            changes: A::Changes::default(),
             ticks: 0,
             events: Vec::new(),
             behind: false,
@@ -172,8 +167,8 @@ impl<S: Space> Default for Update<S> {
     }
 }
 
-impl<S: Space> Update<S> {
-    pub fn append(&mut self, mut later: Update<S>) {
+impl<A: Address> Update<A> {
+    pub fn append(&mut self, mut later: Update<A>) {
         self.changes.extend([later.changes]);
         self.ticks = later.ticks;
         self.events.append(&mut later.events);

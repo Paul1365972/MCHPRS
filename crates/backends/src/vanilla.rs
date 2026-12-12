@@ -20,7 +20,7 @@ use mchprs_simulation::stepper;
 use mchprs_simulation::ticks::{run_until_hit, settle_until_hit, Ran, SimulationError};
 use mchprs_simulation::watch::{Breakpoints, Hit, Watch};
 use mchprs_simulation::write_back::WriteBack;
-use mchprs_simulation::{Blocks, Capabilities, ChangeScope, End, Running, Simulation};
+use mchprs_simulation::{Capabilities, ChangeScope, End, Running, Simulation};
 use mchprs_syntax::flag::{Flag, FlagValues};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -41,7 +41,7 @@ impl Backend for VanillaBackend {
         source: &Source<'_>,
         _: &FlagValues,
         context: &mut CompileContext<'_>,
-    ) -> Result<(Box<dyn Simulation<Blocks>>, Layout), CompileError> {
+    ) -> Result<(Box<dyn Simulation<BlockPos>>, Layout), CompileError> {
         context.report(CompileStep::single("Copying the world"))?;
         let blocks = BlockVolume::copy(&source.blocks, source.region);
         let components = find_components(&blocks, source)?;
@@ -177,7 +177,7 @@ impl VanillaSimulation {
     }
 }
 
-impl Simulation<Blocks> for VanillaSimulation {
+impl Simulation<BlockPos> for VanillaSimulation {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             breakpoints: true,
@@ -234,7 +234,7 @@ impl Simulation<Blocks> for VanillaSimulation {
         }))
     }
 
-    fn stop(mut self: Box<Self>) -> Result<End<Blocks>, SimulationError> {
+    fn stop(mut self: Box<Self>) -> Result<End<BlockPos>, SimulationError> {
         noteblock::run_block_events(&mut self.interpreter);
         let mut changes = BlockChanges::default();
         self.show(ChangeScope::All, &mut changes)?;
@@ -248,7 +248,7 @@ impl Simulation<Blocks> for VanillaSimulation {
         })
     }
 
-    fn start(self: Box<Self>) -> Result<Box<dyn Running<Blocks>>, SimulationError> {
+    fn start(self: Box<Self>) -> Result<Box<dyn Running<BlockPos>>, SimulationError> {
         stepper::start(self, "vanilla")
     }
 }

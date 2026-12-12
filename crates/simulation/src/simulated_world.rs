@@ -5,7 +5,7 @@ use crate::layout::Layout;
 use crate::readback::Readback;
 use crate::ticks::{Ran, SimulationError};
 use crate::write_back::WriteBack;
-use crate::{Blocks, ChangeScope, Simulation};
+use crate::{ChangeScope, Simulation};
 use mchprs_blocks::block_entities::BlockEntity;
 use mchprs_blocks::block_store::BlockView;
 use mchprs_blocks::block_volume::BlockVolume;
@@ -21,7 +21,7 @@ use std::mem;
 pub struct SimulatedWorld {
     world: BlockVolume,
     layout: Layout,
-    simulation: Box<dyn Simulation<Blocks>>,
+    simulation: Box<dyn Simulation<BlockPos>>,
     sounds: Vec<(BlockPos, Sound)>,
 }
 
@@ -29,7 +29,7 @@ impl SimulatedWorld {
     /// `world` holds the blocks the simulation was compiled from.
     pub fn new(
         world: BlockVolume,
-        simulation: Box<dyn Simulation<Blocks>>,
+        simulation: Box<dyn Simulation<BlockPos>>,
         layout: Layout,
     ) -> SimulatedWorld {
         SimulatedWorld {

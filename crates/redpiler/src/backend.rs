@@ -1,7 +1,6 @@
-use crate::circuit::{Circuit, InvalidCircuit};
+use crate::circuit::{Circuit, InvalidCircuit, NodeId};
 use crate::extract::{ExtractError, ExtractOptions};
 use crate::graph::Graph;
-use crate::nodes::Nodes;
 use crate::passes::Pass;
 use mchprs_simulation::backend::{Backend, Cancelled, CompileContext, CompileError, CompileStep};
 use mchprs_simulation::Simulation;
@@ -31,7 +30,7 @@ pub trait GraphBackend: Backend {
         circuit: &Circuit,
         flags: &FlagValues,
         context: &mut GraphContext<'_>,
-    ) -> Result<Box<dyn Simulation<Nodes>>, CompileError>;
+    ) -> Result<Box<dyn Simulation<NodeId>>, CompileError>;
 }
 
 impl From<ExtractError> for CompileError {

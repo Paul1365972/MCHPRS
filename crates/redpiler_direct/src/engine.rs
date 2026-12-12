@@ -10,7 +10,7 @@ use crate::scheduler::{check_delays, TickScheduler};
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::behavior::Outcome;
 use mchprs_redpiler::circuit::{Circuit, InputKinds, NodeId};
-use mchprs_redpiler::nodes::{self, Changes, Snapshot};
+use mchprs_redpiler::nodes::{Changes, Snapshot};
 use mchprs_redstone::input::Input;
 use mchprs_redstone::tick_queue::{PendingTick, TickPriority};
 use mchprs_simulation::backend::CompileError;
@@ -179,7 +179,7 @@ impl DirectEngine {
     }
 }
 
-impl Simulation<nodes::Nodes> for DirectEngine {
+impl Simulation<NodeId> for DirectEngine {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             breakpoints: true,
@@ -274,7 +274,7 @@ impl Simulation<nodes::Nodes> for DirectEngine {
         }))
     }
 
-    fn stop(mut self: Box<Self>) -> Result<End<nodes::Nodes>, SimulationError> {
+    fn stop(mut self: Box<Self>) -> Result<End<NodeId>, SimulationError> {
         let mut changes = Changes::default();
         self.show(ChangeScope::Observed, &mut changes)?;
         Ok(End {
@@ -283,7 +283,7 @@ impl Simulation<nodes::Nodes> for DirectEngine {
         })
     }
 
-    fn start(self: Box<Self>) -> Result<Box<dyn Running<nodes::Nodes>>, SimulationError> {
+    fn start(self: Box<Self>) -> Result<Box<dyn Running<NodeId>>, SimulationError> {
         stepper::start(self, "direct")
     }
 }
