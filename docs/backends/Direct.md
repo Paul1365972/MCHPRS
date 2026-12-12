@@ -7,18 +7,18 @@ It is built for speed and is the backend that [Redpiler](../Redpiler.md) uses un
 
 ## Tick Order
 
-A *scheduled tick* belongs to one component, is due in one redstone tick and has a priority.
+A *scheduled tick* names one component, one redstone tick and a priority.
 When a scheduled tick runs, its component may change. If it changes, every component it powers is updated, and an update may schedule a new tick.
-A *step* is one scheduled tick running, together with the updates that follow from it. Driving an input is a step too.
+A *propagation* is one scheduled tick running, together with the updates that follow from it. Applying an input starts a propagation too.
 
 ### Rules
 
-1. Steps never overlap. One step finishes before the next one starts.
+1. Propagations never overlap. One propagation finishes before the next one starts.
 2. Scheduled ticks run sorted by redstone tick, then by priority, then by the order in which they were scheduled.
 
 ### Unspecified
 
-Two things inside a step are left open:
+Two things inside a propagation are left open:
 
 1. The order in which the powered components are updated.
 2. Whether a component is updated once or twice when the same change reaches both its rear and its side input, and in which order when twice.
@@ -27,7 +27,7 @@ Everything else is fixed.
 
 ### Consequences
 
-- The ticks that one step schedules for the same redstone tick and priority stay together. They run before the ticks that any later step schedules for that redstone tick and priority.
+- The ticks that one propagation schedules for the same redstone tick and priority stay together. They run before the ticks that any later propagation schedules for that redstone tick and priority.
 - A graph can have several valid tick orders. Unless nodes were [merged](#coalesce), they lead to different results only if the build is [order-dependent](../Semantics.md#ticks-and-updates).
 - Which valid tick order runs can change from one compile to the next, so an order-dependent build is not guaranteed to behave the same after a recompile.
 

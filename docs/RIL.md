@@ -26,7 +26,7 @@ circuit @example {
 ```
 
 A label consists of ASCII letters, digits and underscores. A link can name a component that is defined later.
-A label made only of digits is not a name: rilc writes a component that has no name by its position in the circuit, counted from 0. A [scenario](rilc.md#scenarios) finds a component by any of its labels.
+A label made only of digits is not a name: rilc writes a component that has no name by its position in the circuit, counted from 0. A [simulation script](rilc.md#simulation-scripts) finds a component by any of its labels.
 A circuit must satisfy the [invariants](Circuits.md#invariants).
 
 ### Components
@@ -65,7 +65,7 @@ Ticks with the same delay and priority need an `order`, which is the order they 
 `-> [%<label>:<weight>, side %<label>:<weight>, …]`
 
 Each entry is a link to the named component with a weight from 0 to 14, and `side` marks a side link.
-The order of the entries is the order of the links in the graph, which is the order in which [`direct`](backends/Direct.md) and [`reference`](rilc.md#inputs-and-setups) update a changed node's targets.
+The order of the entries is the order of the links in the graph, which is the order in which [`direct`](backends/Direct.md) and [`reference`](rilc.md#inputs-and-backends) update a changed node's targets.
 Before [`coalesce`](backends/Direct.md#coalesce), that order matters only for [order-dependent](Semantics.md#ticks-and-updates) builds; after `coalesce`, merged nodes rely on it to keep the original graph's tick order.
 Two entries of the same kind to the same component are refused, since a graph holds [one link](Circuits.md#links) of each kind from one node into another.
 

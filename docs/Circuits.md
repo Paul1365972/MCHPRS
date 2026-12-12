@@ -58,7 +58,7 @@ A node has at most one link of each kind into another node, since of two only th
 
 ## Ports and Observed Nodes
 
-An input is a node that is driven from outside the circuit. It has no incoming links.
+An input is a node that is controlled from outside the circuit. It has no incoming links.
 An output is a node that the user reads.
 
 | Role | Nodes |
@@ -105,7 +105,7 @@ A constant never changes.
 
 ### Inputs
 
-Inputs are driven between redstone ticks with `Input::Toggle`, `Input::Press`, `Input::Set(strength)` or `Input::Touch(touched)`.
+Inputs are applied between redstone ticks: `Input::Toggle`, `Input::Press`, `Input::Set(strength)` or `Input::Touch(touched)`.
 
 | Kind | Accepts | Effect |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ Inputs are driven between redstone ticks with `Input::Toggle`, `Input::Press`, `
 
 A tick is one redstone tick, which is two game ticks.
 
-The ticks due in a redstone tick run by priority: `Highest`, `Higher`, `High`, `Normal`. These are `EXTREMELY_HIGH`, `VERY_HIGH`, `HIGH` and `NORMAL` in vanilla.
+The ticks scheduled for a redstone tick run by priority: `Highest`, `Higher`, `High`, `Normal`. These are `EXTREMELY_HIGH`, `VERY_HIGH`, `HIGH` and `NORMAL` in vanilla.
 A tick scheduled during a redstone tick runs in a later redstone tick.
 
 How the ticks of one priority run, and when a change updates what it powers, is the backend's choice. [Semantics](Semantics.md#backends) compares the backends.
@@ -150,7 +150,7 @@ It may change the result of an order-dependent build, the same way a recompile c
 - The source of every link is a kind that emits a signal: not a lamp, trapdoor, wire or note block.
 - The target of every link is a kind that reads a signal and is not an input.
 - Side links end at repeaters and comparators.
-- Every input is a kind that can be driven.
+- Every input is a kind that accepts an `Input`.
 - Only repeaters and constants are locked, and only pressure plates are touched.
 - A repeater has a delay from 1 to 4, a button stays pressed for 10 or 15 ticks, and a note block has a note from 0 to 24.
 - A node that is on or off has strength 0 or 15.

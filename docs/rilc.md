@@ -1,6 +1,6 @@
 # rilc
 
-rilc compiles, runs, compares, tests and fuzzes Redpiler setups outside the server.
+rilc compiles, runs, compares, tests and fuzzes Redpiler backends outside the server.
 It is a development tool:
 
 ```sh
@@ -9,35 +9,35 @@ cargo run --release -p rilc -- <command>
 
 | Command | Effect |
 | --- | --- |
-| `compile <input>` | Write a world or circuit as RIL after the passes of a setup, or as Graphviz DOT with `--dot`. The setup defaults to `direct`. |
-| `run <scenario> -b <setup>` | Play a scenario of a world or a RIL circuit on a setup, the way the server runs it, and print the ticks per second. |
-| `diff <scenario> -b <setup> -b <setup>` | Play a scenario on two setups and print the first tick after which a component that both show differs. |
+| `compile <input>` | Write a world or circuit as RIL after the passes of a backend, or as Graphviz DOT with `--dot`. The backend defaults to `direct`. |
+| `run <script> -b <backend>` | Play a [simulation script](#simulation-scripts) on a backend, the way the server runs it, and print the ticks per second. |
+| `diff <script> -b <backend> -b <backend>` | Play a simulation script on two backend configurations and print the first tick after which a component that both show differs. |
 | `test <path>` | Run the [tests](RIL.md#tests) of a RIL file, or of every RIL file under a directory. |
 | `fuzz (engine \| passes \| worlds)` | Check a property on random cases. |
 | `update <input> <output>` | Update every block of a world, run it until no tick is pending and write it as a schematic. |
 
 `rilc <command> --help` lists the options of a command, and for `compile`, `run` and `diff` also the backends and their flags.
 
-rilc exits with 0 if the claim of the command holds, with 1 if it does not (a test fails, two setups differ, a fuzzed property fails or no case checked it), and with 2 if it cannot run.
+rilc exits with 0 if the claim of the command holds, with 1 if it does not (a test fails, two backends differ, a fuzzed property fails or no case checked it), and with 2 if it cannot run.
 
-## Inputs and Setups
+## Inputs and Backends
 
 A world is a Sponge schematic (`.schem`, `.schematic`) or a plot file from `world/plots`, which includes its pending ticks.
 A circuit is a [RIL](RIL.md) file (`.ril`).
 
-A setup is a backend followed by its flags, written as after `/redpiler compile`: `-b "direct -o -i"`, `-b vanilla`.
+`-b` takes a backend configuration: a backend followed by its flags, written as after `/redpiler compile`: `-b "direct -o -i"`, `-b vanilla`.
 
-- `reference` exists only in rilc, beside the order oracle. It runs the graph without passes of its own, directly on the [node behaviour](Circuits.md#node-behaviour).
+- `reference` exists only in rilc, beside the [test oracle](#the-test-oracle). It runs the graph without passes of its own, directly on the [node behaviour](Circuits.md#node-behaviour).
 - `vanilla` exists in rilc and in the [library](Library.md), not in the server. It runs worlds only.
 - `--passes=<names>` runs the named [passes](Circuits.md#passes) instead of the passes of the backend: `-b "direct --passes=constant-fold,coalesce"`.
 
-## Scenarios
+## Simulation Scripts
 
-A scenario is a TOML file that names an input and the inputs to drive.
+A simulation script is a TOML file that names a world or circuit and the inputs to apply to it.
 `run` and `diff` take one.
-`run` takes a scenario of a world or a RIL circuit. It starts the setup running by itself and times each step from the command that runs its ticks until the simulation reports them run.
+`run` takes a script of a world or a RIL circuit. It starts the backend running by itself and times each step from the command that runs its ticks until the simulation reports them run.
 `run --runs <n>` plays it n times, each on a fresh engine, and `run --save-outputs <file>` writes the final state of every output port to the file, one line per position or, in a RIL circuit, per label.
-`run --unlimited <seconds>` then runs the setup without a tick limit for that long and prints that rate too. It is the rate of `/rtps unlimited`.
+`run --unlimited <seconds>` then runs the backend without a tick limit for that long and prints that rate too. It is the rate of `/rtps unlimited`.
 
 ```toml
 input = "alu.schem"
@@ -55,9 +55,9 @@ run = 20
 
 | Key | Description |
 | --- | --- |
-| `input` | The world or RIL file, relative to the scenario file. |
+| `input` | The world or RIL file, relative to the script. |
 | `circuit` | The circuit to use, if the RIL file holds more than one. |
-| `settle` | Worlds only. Update every block and run ticks until none is pending before the scenario starts. The value is the maximum number of ticks. |
+| `settle` | Worlds only. Update every block and run ticks until none is pending before the script starts. The value is the maximum number of ticks. |
 | `[[step]]` | A step. It applies at most one action and then runs ticks. Steps that run 0 ticks apply several actions between two ticks. |
 
 | Step key | Description |
@@ -83,14 +83,14 @@ A failing circuit is also written to `.scratch/fuzz` as `<seed>.ril` and `<seed>
 | --- | --- | --- |
 | `fuzz engine` | `direct` on random circuits, or on the worlds and RIL circuits it is given. | After every input and every tick, the state of every node and the pending ticks are legal, and the reported changes bring the observed nodes to the state of the snapshot. |
 | `fuzz passes` | Passes on a small random circuit, or on the worlds and RIL circuits it is given: each pass alone, and each pass of `direct --optimize --io-only` after its predecessors, or the list given with `--passes`. | What the observed nodes of the result show on `reference` is legal for the circuit without the passes. |
-| `fuzz worlds` | Random worlds on the interpreter of `mchprs_redstone` and on `reference`, `direct -o` and `direct -o -i`. | After every input and every tick, what the interpreter shows and its pending ticks are legal for the world's circuit. A setup may differ from the interpreter only in the components it shows, and only if its run is legal too. |
+| `fuzz worlds` | Random worlds on the interpreter of `mchprs_redstone` and on `reference`, `direct -o` and `direct -o -i`. | After every input and every tick, what the interpreter shows and its pending ticks are legal for the world's circuit. A backend may differ from the interpreter only in the components it shows, and only if its run is legal too. |
 
 `fuzz worlds` also stops `reference` after a random tick and lets `vanilla` run on from what it wrote back.
 
-### The Order Oracle
+### The Test Oracle
 
 All three fuzzers judge by the [tick order of `direct`](backends/Direct.md#tick-order). *Legal* means allowed by it.
-The order oracle in [`crates/rilc/src/oracle`](../crates/rilc/src/oracle/mod.rs) decides it: it runs the `reference` engine in every order that the tick order leaves unspecified.
+The test oracle in [`crates/rilc/src/oracle`](../crates/rilc/src/oracle/mod.rs) decides it: it runs the `reference` engine in every order that the tick order leaves unspecified.
 What was seen is legal if one of these runs shows it.
 
 - Ticks of one priority run in the order they were scheduled.

@@ -13,7 +13,7 @@ A plot behaves identically to vanilla under the following assumptions:
 
 1. It contains only supported components: levers, buttons, pressure plates, redstone torches, repeaters, comparators, redstone wire, redstone lamps, iron trapdoors, note blocks, constant sources such as redstone blocks, and blocks that comparators read, such as barrels. [Nodes](Circuits.md#nodes) lists every block.
 2. The world is stable: only inputs (levers, buttons and pressure plates) and ticks change it. No block is placed, broken or changed by hand, such as the delay of a repeater.
-3. No component is stale. A component is stale if its inputs would change it and no tick is scheduled to do so. Simulation never produces a stale component, edits can. `//update -p` updates every block of the plot and schedules the missing ticks.
+3. No component is stale. A component is stale if its inputs would change it and no tick is scheduled to do so. A budded component is one example. Simulation never produces a stale component, edits can. `//update -p` updates every block of the plot and schedules the missing ticks.
 
 ## Omitted Features
 
@@ -25,7 +25,7 @@ A plot behaves identically to vanilla under the following assumptions:
 | Hoppers | Hold items for comparators. They neither move items nor lock. |
 | Iron trapdoors | No redstone component can be placed on them. |
 | Game ticks | Time advances in redstone ticks of two game ticks. Inputs take effect between redstone ticks. |
-| Scheduled tick limit | Every due tick runs. Vanilla runs at most 65,536 per game tick. |
+| Scheduled tick limit | Every tick runs in the redstone tick it is scheduled for. Vanilla runs at most 65,536 per game tick. |
 
 ## Compiled Plots
 
@@ -37,7 +37,7 @@ A compiled plot differs from the semantics above as follows.
 
 ### Ticks and Updates
 
-Time advances in redstone ticks. A component changes its output only when one of its scheduled ticks runs or when it is driven as an input.
+Time advances in redstone ticks. A component changes its output only when one of its scheduled ticks runs or when an input is applied to it.
 Ticks run by redstone tick, then by priority.
 When a component changes, everything it powers is updated.
 
@@ -49,7 +49,7 @@ In vanilla, two things about these updates follow from the positions of the bloc
 A build is *order-dependent* if its result depends on either.
 A graph has no positions, so no compiled plot promises an order-dependent build the result it has in vanilla.
 
-In vanilla, an order-dependent build is often locational or directional: its result changes when the build is moved or turned.
+In vanilla, an order-dependent build is often locational: its result changes when the build is moved or turned.
 Redstone wire sends its updates in the iteration order of a Java `HashSet` of positions, and every other block updates its neighbours in a fixed order of directions.
 Its result can also be the same in every placement, since parts of vanilla's order do not depend on it: a lever updates its own neighbours before those of the block it is attached to.
 
@@ -57,8 +57,8 @@ Its result can also be the same in every placement, since parts of vanilla's ord
 
 A *race* is one of the following:
 
-- A scheduled tick changes an input of a component whose own tick is due in the same redstone tick with the same priority.
-- Two ticks due in the same redstone tick with the same priority change inputs of one component.
+- A scheduled tick changes an input of a component whose own tick is scheduled for the same redstone tick with the same priority.
+- Two ticks scheduled for the same redstone tick with the same priority change inputs of one component.
 - One change reaches both the rear and the side input of one component. Most builds that compute contain this; a subtract comparator with equal inputs then does nothing or schedules a tick that changes nothing.
 
 Outside the [lamp](#lamps) case below, only a build with a race can be order-dependent.
@@ -72,7 +72,7 @@ In vanilla, a lamp also receives updates when no input changes, from components 
 A lamp can therefore be lit in a compiled plot while unlit in vanilla, or the other way round, for up to two redstone ticks.
 This happens only if both hold:
 
-- In the redstone tick when the lamp's off tick is due, before that tick runs, such an update reaches the lamp while its input is off. Vanilla then schedules a second off tick.
+- In the redstone tick for which the lamp's off tick is scheduled, before that tick runs, such an update reaches the lamp while its input is off. Vanilla then schedules a second off tick.
 - After that update the input turns on, and off again in one of the next two redstone ticks, before the second off tick runs.
 
 If the lamp's input turns on in the same redstone tick as that update, the result in vanilla can depend on the build's position and facing.
@@ -87,6 +87,7 @@ A plot is not compiled into a graph in the following cases:
 
 ### Shown Blocks
 
+A component's *shown state* is its signal strength and, where it has one, its lock. Its pending ticks are not shown.
 A backend does not have to show the state of every block. This changes what the blocks show, not what the build computes.
 `direct` has two flags for it:
 
@@ -100,7 +101,7 @@ A reset shows every block again.
 The backends differ in how the ticks of one priority run and in when a change updates what it powers.
 For every backend but `vanilla`, these come on top of the differences of [Compiled Plots](#compiled-plots).
 
-| Backend | Ticks due with one priority | What a change powers is updated | A build with a race |
+| Backend | Ticks of one priority | What a change powers is updated | A build with a race |
 | --- | --- | --- | --- |
 | [`vanilla`](backends/Vanilla.md) | Run in the order they were scheduled. | At once, in vanilla's update order. | Behaves as in vanilla. |
 | [`direct`](backends/Direct.md) | Run in the order they were scheduled. | Before the next tick runs, in an unspecified order. | Behaves as in vanilla, unless it is [order-dependent](#ticks-and-updates). Then its result is unspecified. |

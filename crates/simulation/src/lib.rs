@@ -37,8 +37,8 @@ impl Address for BlockPos {
 }
 
 /// A compiled circuit that the caller steps. Ticks run only inside `run` and `settle`, and it keeps
-/// no clock, so a build without threads can use it. Speed is never measured here: only the running
-/// form shows the speed the game sees.
+/// no clock, so a build without threads can use it. Speed is never measured here: only a running
+/// simulation shows the speed the game sees.
 pub trait Simulation<A: Address>: Send {
     fn capabilities(&self) -> Capabilities;
 
@@ -70,8 +70,8 @@ pub trait Simulation<A: Address>: Send {
 
 /// A compiled circuit that runs by itself. It owns its threads and its timing, and decides how
 /// many ticks run and when. One owner holds it, on any thread. An `Err` is final: the simulation
-/// is gone. Dropping it ends it without waiting. Speed is measured here, never on the stepped
-/// form.
+/// is gone. Dropping it ends it without waiting. Speed is measured here, never on a simulation that
+/// its caller steps.
 pub trait Running<A: Address>: Send {
     /// What this simulation can do. The owner sends only what they allow.
     fn capabilities(&self) -> Capabilities;
