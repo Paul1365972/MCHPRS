@@ -3,6 +3,7 @@ mod pll;
 mod serial;
 
 use crate::build_files::{source, Build, SourceFile};
+use crate::cache;
 use crate::link::Link;
 use crate::progress::Progress;
 use crate::protocol;
@@ -10,6 +11,7 @@ use crate::targets::{ClockPace, Session, Target, TARGET_GROUP};
 use anyhow::{ensure, Context};
 use mchprs_simulation::backend::CompileError;
 use mchprs_syntax::flag::{Flag, FlagValues};
+use openxc7::Summary;
 use pll::{Pll, PllSetting};
 use serial::SerialLink;
 use std::path::Path;
@@ -123,28 +125,41 @@ impl Target for Basys3 {
         };
         build
             .add_sources([package].into_iter().chain(SOURCES))
+            .and_then(|()| build.add_files([BOARD.constraints]))
             .context("could not write Basys 3 sources")
             .map_err(CompileError::Failed)?;
 
-        progress.start("Composing tick")?;
-        let build_id = build.compose_tick(progress)?;
-
-        let bitstream = openxc7::build(build, &BOARD, progress)?;
+        let build_id = build.id();
+        let finished_build = cache::root()
+            .map_err(CompileError::Failed)?
+            .join("basys3")
+            .join(BOARD.part)
+            .join(format!("{build_id:08x}"));
+        if !finished_build.is_dir() {
+            progress.start("Composing tick")?;
+            build.compose_tick(progress)?;
+            openxc7::build(build, &BOARD, progress)?;
+            cache::store(&finished_build, build.directory(), &openxc7::FINISHED_BUILD)
+                .with_context(|| format!("could not cache {}", finished_build.display()))
+                .map_err(CompileError::Failed)?;
+        }
+        let summary = Summary::read(&finished_build)?;
         info!(
             "design takes {} LUTs and {} flip-flops in {} slices, of which the {} has {}",
-            bitstream.luts, bitstream.flip_flops, bitstream.slices, BOARD.part, BOARD.slices
+            summary.luts, summary.flip_flops, summary.slices, BOARD.part, BOARD.slices
         );
 
         progress.start("Programming")?;
-        openxc7::program(&bitstream, &BOARD, &port, progress)?;
+        let bitstream = finished_build.join(openxc7::BITSTREAM);
+        openxc7::program(&bitstream, &BOARD, &port, build.directory(), progress)?;
         link.discard_received().map_err(failed)?;
 
         progress.start("Setting clock")?;
-        let setting = fastest_setting(&BOARD, bitstream.fmax_hertz)?;
+        let setting = fastest_setting(&BOARD, summary.fmax_hertz)?;
         let clock_hertz = BOARD.pll.output_hertz(setting, BOARD.oscillator_hertz);
         info!(
             "The circuit reaches {:.3} MHz and is clocked at {:.3} MHz",
-            bitstream.fmax_hertz / 1e6,
+            summary.fmax_hertz / 1e6,
             clock_hertz / 1e6
         );
         configure_clock(&mut link, setting, build_id).map_err(CompileError::Failed)?;

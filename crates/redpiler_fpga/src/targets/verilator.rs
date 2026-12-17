@@ -45,7 +45,7 @@ impl Target for Verilator {
             .map_err(CompileError::Failed)?;
 
         progress.start("Composing tick")?;
-        let build_id = build.compose_tick(progress)?;
+        build.compose_tick(progress)?;
 
         progress.start("Building simulation")?;
         let directory = build.directory();
@@ -67,7 +67,7 @@ impl Target for Verilator {
             .context("could not start simulation")
             .map_err(CompileError::Failed)?;
         Ok(Session {
-            build_id,
+            build_id: build.id(),
             link: Box::new(link),
             clock_hertz: SIMULATED_CLOCK_HERTZ,
             clock_pace: ClockPace::Simulated,

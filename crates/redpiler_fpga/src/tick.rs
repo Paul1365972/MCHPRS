@@ -22,6 +22,15 @@ use template::Template;
 pub const FILE: &str = "tick.sv";
 // Starting Yosys takes as long as two tick templates.
 const PROCESS_SCRIPTS_MIN: usize = 8;
+pub const COMPOSER: [&str; 7] = [
+    include_str!("expr.rs"),
+    include_str!("tick.rs"),
+    include_str!("tick/gates.rs"),
+    include_str!("tick/graph.rs"),
+    include_str!("tick/netlist.rs"),
+    include_str!("tick/template.rs"),
+    include_str!("tick/wiring.rs"),
+];
 
 pub fn compose(
     directory: &Path,

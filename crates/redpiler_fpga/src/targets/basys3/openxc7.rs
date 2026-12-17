@@ -4,7 +4,7 @@ use crate::build_files::Build;
 use crate::process;
 use crate::progress::Progress;
 use mchprs_simulation::backend::{Cancelled, CompileError};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,7 +16,9 @@ const NETLIST: &str = "design.json";
 const ASSEMBLY: &str = "design.fasm";
 const REPORT: &str = "report.json";
 const FRAMES: &str = "design.frames";
-const BITSTREAM: &str = "design.bit";
+pub const BITSTREAM: &str = "design.bit";
+const SUMMARY: &str = "summary.json";
+pub const FINISHED_BUILD: [&str; 2] = [BITSTREAM, SUMMARY];
 const CIRCUIT_CLOCK: &str = "circuit_clock";
 const CHIP_DATABASE_DIRECTORY: &str = "NEXTPNR_XILINX_CHIPDB_DIR";
 const PRJXRAY_DATABASE_DIRECTORY: &str = "PRJXRAY_DB_DIR";
@@ -27,13 +29,20 @@ const CONTROL_SET_FLIP_FLOPS: u32 = 4;
 // Guards against USB/IP hangs during JTAG programming.
 const PROGRAMMER_TIMEOUT: Duration = Duration::from_secs(60);
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Bitstream {
-    pub path: PathBuf,
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Summary {
     pub fmax_hertz: f64,
     pub luts: u32,
     pub flip_flops: u32,
     pub slices: usize,
+}
+
+impl Summary {
+    pub fn read(finished_build: &Path) -> Result<Summary, ToolchainError> {
+        let path = finished_build.join(SUMMARY);
+        serde_json::from_str(&read(&path)?)
+            .map_err(|source| ToolchainError::Report { path, source })
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -96,11 +105,7 @@ pub fn detect(
     )?)
 }
 
-pub fn build(
-    build: &Build,
-    board: &Board,
-    progress: &mut Progress,
-) -> Result<Bitstream, ToolchainError> {
+pub fn build(build: &Build, board: &Board, progress: &mut Progress) -> Result<(), ToolchainError> {
     let directory = build.directory();
     let tool = |program: &str| {
         let mut tool = Command::new(program);
@@ -119,7 +124,6 @@ pub fn build(
         directory.join(SCRIPT),
         synthesis_script(&build.files(), board),
     )
-    .and_then(|()| build.write([board.constraints]))
     .map_err(|source| inaccessible(directory, source))?;
 
     progress.start("Synthesizing")?;
@@ -155,24 +159,26 @@ pub fn build(
         .args(["--part_name", board.part, "--frm_file", FRAMES])
         .args(["--output_file", BITSTREAM]);
     process::run(&mut bitstream, &log("bitstream"), None, progress)?;
-    Ok(Bitstream {
-        path: directory.join(BITSTREAM),
+    let summary = Summary {
         fmax_hertz,
         luts: report.used(LUTS),
         flip_flops: report.used(FLIP_FLOPS),
         slices,
-    })
+    };
+    let path = directory.join(SUMMARY);
+    let summary = serde_json::to_string(&summary).expect("a summary is plain numbers");
+    fs::write(&path, summary).map_err(|source| inaccessible(&path, source))
 }
 
 pub fn program(
-    bitstream: &Bitstream,
+    bitstream: &Path,
     board: &Board,
     port: &BoardPort,
+    directory: &Path,
     progress: &Progress,
 ) -> Result<(), ToolchainError> {
-    let directory = bitstream.path.parent().unwrap_or(Path::new("."));
     let mut program = programmer(board, port, directory);
-    program.arg(&bitstream.path);
+    program.arg(bitstream);
     let log = directory.join("program.log");
     Ok(process::run(
         &mut program,

@@ -1,6 +1,7 @@
 mod analysis;
 mod backend;
 mod build_files;
+mod cache;
 mod engine;
 mod expr;
 mod layout;

@@ -23,6 +23,14 @@ On a board it runs these tools from the `PATH`:
 The Basys 3's XC7A35T is a die of the XC7A50T.
 A small plot compiles for the board in about a quarter of a minute, a CPU of five thousand components in four to five minutes.
 
+### Cache
+
+A finished build is kept under its build ID, so compiling the same circuit for the same board again goes straight to programming it.
+The build ID is a hash of the nodes and their connections, the layout of the state, the RTL, the constraints of the board, and the source of the code that composes the tick.
+It does not cover the tools or the options the backend passes them, so delete the builds after changing those.
+
+Builds are in `basys3/<part>/<build ID>` of `MCHPRS_FPGA_CACHE`, which defaults to `mchprs-fpga` in `$XDG_CACHE_HOME`, `%LOCALAPPDATA%` or `~/.cache`.
+
 ## Scheduling Semantics
 
 The same as [`phase`](Phase.md#scheduling-semantics): after every redstone tick the circuit has the state that `phase` has.

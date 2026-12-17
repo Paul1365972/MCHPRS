@@ -6,9 +6,9 @@ use crate::verilog::Design;
 use anyhow::Context;
 use mchprs_simulation::backend::CompileError;
 use sha2::{Digest, Sha256};
-use std::io::{BufWriter, Write};
+use std::io::{self, BufWriter};
 use std::path::Path;
-use std::{fs, io, iter};
+use std::{fs, iter};
 use strum::VariantArray;
 use tempfile::TempDir;
 
@@ -54,6 +54,7 @@ pub struct Build<'a> {
     design: &'a Design,
     directory: TempDir,
     target: Vec<&'static str>,
+    hash: Sha256,
 }
 
 impl<'design> Build<'design> {
@@ -63,19 +64,27 @@ impl<'design> Build<'design> {
             .tempdir()
             .context("could not create the build directory")
             .map_err(CompileError::Failed)?;
-        let circuit_package = SourceFile {
-            path: CIRCUIT_PACKAGE,
-            text: &design.package(0),
-        };
-        write_files(directory.path(), core_rtl().chain([circuit_package]))
-            .context("could not write circuit sources")
-            .map_err(CompileError::Failed)?;
-
-        Ok(Build {
+        let mut build = Build {
             directory,
             design,
             target: Vec::new(),
-        })
+            hash: Sha256::new(),
+        };
+        build
+            .add_circuit()
+            .context("could not write circuit sources")
+            .map_err(CompileError::Failed)?;
+        Ok(build)
+    }
+
+    fn add_circuit(&mut self) -> io::Result<()> {
+        let design = (&self.design.graph, &self.design.layout);
+        serde_json::to_writer(BufWriter::new(&mut self.hash), &design)?;
+        for source in tick::COMPOSER {
+            self.hash.update(source);
+        }
+        self.hash.update(self.design.package(0));
+        self.add_files(core_rtl())
     }
 
     pub fn directory(&self) -> &Path {
@@ -86,56 +95,50 @@ impl<'design> Build<'design> {
         self.directory
     }
 
+    pub fn add_files<'a>(
+        &mut self,
+        files: impl IntoIterator<Item = SourceFile<'a>>,
+    ) -> io::Result<()> {
+        for file in files {
+            self.hash.update(file.path);
+            self.hash.update([0]);
+            self.hash.update(file.text.len().to_le_bytes());
+            self.hash.update(file.text);
+            let path = self.directory.path().join(file.path);
+            fs::create_dir_all(path.parent().unwrap_or(&path))?;
+            fs::write(path, file.text)?;
+        }
+        Ok(())
+    }
+
     pub fn add_sources<'a>(
         &mut self,
         sources: impl IntoIterator<Item = SourceFile<'a>>,
     ) -> io::Result<()> {
         for source in sources {
-            write_file(self.directory.path(), source)?;
+            self.add_files([source])?;
             self.target.push(source.path);
         }
         Ok(())
     }
 
-    pub fn write<'a>(&self, sources: impl IntoIterator<Item = SourceFile<'a>>) -> io::Result<()> {
-        write_files(self.directory.path(), sources)
+    pub fn id(&self) -> u32 {
+        let hash = self.hash.clone().finalize();
+        u32::from_le_bytes(hash[..4].try_into().unwrap())
     }
 
-    pub fn compose_tick(&self, progress: &Progress) -> Result<u32, CompileError> {
+    pub fn compose_tick(&self, progress: &Progress) -> Result<(), CompileError> {
+        let package = self.design.package(self.id());
+        fs::write(self.directory().join(CIRCUIT_PACKAGE), package)
+            .context("could not write the circuit package")
+            .map_err(CompileError::Failed)?;
         let read = PACKAGES
             .iter()
             .copied()
             .chain(node_rtl().map(|source| source.path))
             .collect::<Vec<_>>()
             .join(" ");
-        tick::compose(self.directory(), &read, &self.design.graph, progress)?;
-        self.write_build_id()
-            .context("writing the circuit build ID")
-            .map_err(CompileError::Failed)
-    }
-
-    fn write_build_id(&self) -> anyhow::Result<u32> {
-        let mut hash = Sha256::new();
-        hash.update(b"MCHPRS FPGA tick templates v2\0");
-        {
-            let mut writer = BufWriter::new(&mut hash);
-            serde_json::to_writer(&mut writer, &(&self.design.graph, &self.design.layout))?;
-            writer.flush()?;
-        }
-        for path in node_rtl().map(|source| source.path).chain(self.files()) {
-            let mut file = fs::File::open(self.directory().join(path))
-                .with_context(|| format!("reading {path} for the build ID"))?;
-            hash.update(path.as_bytes());
-            hash.update([0]);
-            hash.update(file.metadata()?.len().to_le_bytes());
-            io::copy(&mut file, &mut hash)?;
-        }
-        let build_id = u32::from_le_bytes(hash.finalize()[..4].try_into().unwrap());
-        fs::write(
-            self.directory().join(CIRCUIT_PACKAGE),
-            self.design.package(build_id),
-        )?;
-        Ok(build_id)
+        tick::compose(self.directory(), &read, &self.design.graph, progress)
     }
 
     pub fn files(&self) -> Vec<&'static str> {
@@ -165,20 +168,4 @@ impl<'design> Build<'design> {
         let kept = format!("build files kept in {}", self.directory.path().display());
         CompileError::Failed(error.context(kept))
     }
-}
-
-fn write_files<'a>(
-    directory: &Path,
-    sources: impl IntoIterator<Item = SourceFile<'a>>,
-) -> io::Result<()> {
-    for source in sources {
-        write_file(directory, source)?;
-    }
-    Ok(())
-}
-
-fn write_file(directory: &Path, source: SourceFile<'_>) -> io::Result<()> {
-    let path = directory.join(source.path);
-    fs::create_dir_all(path.parent().unwrap_or(directory))?;
-    fs::write(path, source.text)
 }
