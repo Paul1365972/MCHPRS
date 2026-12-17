@@ -1,7 +1,7 @@
 # fpga
 
-The `fpga` backend runs the [graph](../Circuits.md) of a plot as a digital circuit on a Digilent Basys 3 board, or in Verilator.
-It translates the graph to SystemVerilog, builds and programs a bitstream, and controls the board over its serial port.
+The `fpga` backend runs the [graph](../Circuits.md) of a plot as a digital circuit on a Digilent Basys 3 board, on an Alveo card, or in Verilator.
+It translates the graph to SystemVerilog, builds and programs a bitstream, and controls the board over its serial port or through XRT.
 
 [Semantics](../Semantics.md#compiled-plots) lists how every compiled plot differs from vanilla. This page covers what is specific to `fpga`.
 
@@ -9,7 +9,7 @@ It translates the graph to SystemVerilog, builds and programs a bitstream, and c
 
 The backend is behind the `fpga` feature, which is off by default: `cargo build --release --features fpga`.
 With `--simulate` it needs Yosys, Verilator, `make` and a C++ compiler on the `PATH`.
-On a board it runs these tools from the `PATH`:
+On a Basys 3 it runs these tools from the `PATH`:
 
 | Tool | For |
 | --- | --- |
@@ -23,13 +23,45 @@ On a board it runs these tools from the `PATH`:
 The Basys 3's XC7A35T is a die of the XC7A50T.
 A small plot compiles for the board in about a quarter of a minute, a CPU of five thousand components in four to five minutes.
 
+### Alveo cards
+
+`--xrt` runs the circuit as an RTL kernel in the XRT shell of an Alveo U55C, U280 or U250.
+`--platform` names the Vitis platform of the card, such as `xilinx_u55c_gen3x16_xdma_3_202210_1`.
+
+| Machine | Does | Needs on the `PATH` |
+| --- | --- | --- |
+| This one | Composes the tick | Yosys |
+| Build host | Builds the `.xclbin` | Vivado, `v++`, `xclbinutil` |
+| Board host | Loads the `.xclbin` and passes requests to the kernel, through a bridge program | `g++`, which compiles the bridge against XRT once |
+
+Both hosts are this machine, unless `--build-host` or `--board-host` names an ssh destination.
+`ssh` and `scp` have to log in to a destination without asking; a shared connection (`ControlMaster`) saves a login for every step.
+
+| Variable | For |
+| --- | --- |
+| `MCHPRS_XRT_DIRECTORY` | The directory that keeps the builds, which both hosts share at the same path. |
+| `MCHPRS_XRT_SETUP` | Shell commands that put the tools on the `PATH` of a host and set `XILINX_XRT`, such as `source /opt/xilinx/xrt/setup.sh`. Leave it out if the hosts start with both. |
+
+```sh
+export MCHPRS_XRT_DIRECTORY=/scratch/mchprs
+export MCHPRS_XRT_SETUP='source /tools/Xilinx/Vitis/2024.2/settings64.sh && source /opt/xilinx/xrt/setup.sh'
+rilc run script.toml -b "fpga -o -i --xrt --platform=xilinx_u55c_gen3x16_xdma_3_202210_1 --build-host=build --board-host=board"
+```
+
+The kernel runs on the first kernel clock of the platform, which is 300 MHz on these cards; `v++` lowers it for a circuit that is slower.
+`--clock-mhz=150` builds for 150 MHz instead.
+A build takes far longer than for the Basys 3: more than an hour for a CPU of five thousand components.
+
 ### Cache
 
 A finished build is kept under its build ID, so compiling the same circuit for the same board again goes straight to programming it.
-The build ID is a hash of the nodes and their connections, the layout of the state, the RTL, the constraints of the board, and the source of the code that composes the tick.
+The build ID is a hash of the nodes and their connections, the layout of the state, the RTL, the constraints or kernel scripts of the target, and the source of the code that composes the tick.
 It does not cover the tools or the options the backend passes them, so delete the builds after changing those.
 
-Builds are in `basys3/<part>/<build ID>` of `MCHPRS_FPGA_CACHE`, which defaults to `mchprs-fpga` in `$XDG_CACHE_HOME`, `%LOCALAPPDATA%` or `~/.cache`.
+| Target | Builds are in |
+| --- | --- |
+| Basys 3 | `basys3/<part>/<build ID>` of `MCHPRS_FPGA_CACHE`, which defaults to `mchprs-fpga` in `$XDG_CACHE_HOME`, `%LOCALAPPDATA%` or `~/.cache` |
+| Alveo | `<platform>/<build ID>` of `MCHPRS_XRT_DIRECTORY`, next to the files Vivado built them from; `--clock-mhz` appends `-<MHz>mhz` |
 
 ## Scheduling Semantics
 
@@ -63,6 +95,11 @@ The same as [`phase`](Phase.md#passes).
 | `--basys3` | | Run the circuit on a Digilent Basys 3 board (default). |
 | `--port=<path>` | | The serial port of the board, if more than one is attached. |
 | `--simulate` | | Run the circuit in Verilator instead of on a board. |
+| `--xrt` | | Run the circuit on an Alveo card with an XRT shell. |
+| `--platform=<name>` | | The Vitis platform of the card, which `--xrt` needs. |
+| `--clock-mhz=<MHz>` | | Build for this kernel clock frequency instead of that of the platform. |
+| `--build-host=<host>` | | Run Vivado and v++ on this ssh destination instead of this machine. |
+| `--board-host=<host>` | | Use the card of this ssh destination instead of one in this machine. |
 
 ## Limits
 
@@ -70,6 +107,7 @@ The same as [`phase`](Phase.md#passes).
 - The board is read at intervals, so a component that changes and changes back between two reads is not shown. A player does not hear an iron trapdoor that opens and closes between two reads.
 - A settle can run past the tick at which the circuit settles.
 - A counted run is limited to 2^40 - 1 ticks.
+- With `--xrt`, the circuit runs on the first card of the board host.
 - With `--simulate`, the simulation clocks the circuit only while it answers a request and for a short while after, so a run without a tick count advances only as requests arrive and is slow.
 
 ## Tests

@@ -1,5 +1,6 @@
 mod basys3;
 mod verilator;
+mod xrt;
 
 use crate::build_files::Build;
 use crate::link::Link;
@@ -41,4 +42,4 @@ pub trait Target: Sync {
 }
 
 pub const DEFAULT_TARGET: &dyn Target = &basys3::Basys3;
-pub const TARGETS: &[&dyn Target] = &[&basys3::Basys3, &verilator::Verilator];
+pub const TARGETS: &[&dyn Target] = &[&basys3::Basys3, &verilator::Verilator, &xrt::Xrt];

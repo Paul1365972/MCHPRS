@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root versionMajor="1" versionMinor="6">
+  <kernel name="mchprs_kernel" language="ip_c" vlnv="hhu.de:mchprs:mchprs_kernel:1.0" attributes="" preferredWorkGroupSizeMultiple="0" workGroupSize="1" interrupt="false" hwControlProtocol="user_managed">
+    <ports>
+      <port name="s_axi_control" mode="slave" range="0x1000" dataWidth="32" portType="addressable" base="0x0"/>
+    </ports>
+    <args>
+      <arg name="request_low" addressQualifier="0" id="0" port="s_axi_control" size="0x4" offset="0x10" hostOffset="0x0" hostSize="0x4" type="unsigned int"/>
+      <arg name="request_high" addressQualifier="0" id="1" port="s_axi_control" size="0x4" offset="0x14" hostOffset="0x0" hostSize="0x4" type="unsigned int"/>
+      <arg name="status" addressQualifier="0" id="2" port="s_axi_control" size="0x4" offset="0x18" hostOffset="0x0" hostSize="0x4" type="unsigned int"/>
+      <arg name="reply" addressQualifier="0" id="3" port="s_axi_control" size="0x4" offset="0x1C" hostOffset="0x0" hostSize="0x4" type="unsigned int"/>
+    </args>
+  </kernel>
+</root>
