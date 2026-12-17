@@ -54,52 +54,101 @@ pub fn run(
     timeout: Option<Duration>,
     progress: &Progress,
 ) -> Result<(), ToolError> {
-    let program = command.get_program().to_string_lossy().into_owned();
-    let failed_io = |source| ToolError::Io {
-        program: program.clone(),
-        log: log.to_owned(),
-        source,
-    };
-    let output = File::create(log).map_err(failed_io)?;
-    command
-        .stdin(Stdio::null())
-        .stdout(output.try_clone().map_err(failed_io)?)
-        .stderr(output);
-    isolate_process_group(command);
-    let mut tool = command.spawn().map_err(|source| ToolError::Start {
-        program: program.clone(),
-        source,
-    })?;
+    run_all([(command, log)], timeout, progress)
+}
+
+pub fn run_all<'a>(
+    commands: impl IntoIterator<Item = (&'a mut Command, &'a Path)>,
+    timeout: Option<Duration>,
+    progress: &Progress,
+) -> Result<(), ToolError> {
+    let mut running = Vec::new();
+    let finished = commands
+        .into_iter()
+        .try_for_each(|(command, log)| Tool::start(command, log).map(|tool| running.push(tool)))
+        .and_then(|()| wait(&mut running, timeout, progress));
+    for mut tool in running {
+        kill(&mut tool.child);
+        // A killed tool stuck in a kernel wait can exit late or never.
+        thread::spawn(move || tool.child.wait());
+    }
+    finished
+}
+
+struct Tool {
+    program: String,
+    log: PathBuf,
+    child: Child,
+}
+
+impl Tool {
+    fn start(command: &mut Command, log: &Path) -> Result<Tool, ToolError> {
+        let program = command.get_program().to_string_lossy().into_owned();
+        let failed_io = |source| ToolError::Io {
+            program: program.clone(),
+            log: log.to_owned(),
+            source,
+        };
+        let output = File::create(log).map_err(failed_io)?;
+        command
+            .stdin(Stdio::null())
+            .stdout(output.try_clone().map_err(failed_io)?)
+            .stderr(output);
+        isolate_process_group(command);
+        match command.spawn() {
+            Ok(child) => Ok(Tool {
+                program,
+                log: log.to_owned(),
+                child,
+            }),
+            Err(source) => Err(ToolError::Start { program, source }),
+        }
+    }
+
+    fn has_exited(&mut self) -> Result<bool, ToolError> {
+        match self.child.try_wait() {
+            Ok(None) => Ok(false),
+            Ok(Some(status)) if status.success() => Ok(true),
+            Ok(Some(status)) => Err(ToolError::Failed {
+                program: self.program.clone(),
+                status,
+                log: self.log.clone(),
+            }),
+            Err(source) => Err(ToolError::Io {
+                program: self.program.clone(),
+                log: self.log.clone(),
+                source,
+            }),
+        }
+    }
+}
+
+fn wait(
+    running: &mut Vec<Tool>,
+    timeout: Option<Duration>,
+    progress: &Progress,
+) -> Result<(), ToolError> {
     let started = Instant::now();
     loop {
-        let stopped = match tool.try_wait().map_err(failed_io)? {
-            Some(status) if status.success() => return Ok(()),
-            Some(status) => {
-                return Err(ToolError::Failed {
-                    program,
-                    status,
-                    log: log.to_owned(),
-                });
+        for index in (0..running.len()).rev() {
+            if running[index].has_exited()? {
+                running.swap_remove(index);
             }
-            None if progress.is_cancelled() => Cancelled.into(),
-            None if let Some(limit) = timeout
-                && started.elapsed() > limit =>
-            {
-                ToolError::TimedOut {
-                    program,
-                    timeout: limit,
-                    log: log.to_owned(),
-                }
-            }
-            None => {
-                thread::sleep(POLL_INTERVAL);
-                continue;
-            }
+        }
+        let Some(tool) = running.first() else {
+            return Ok(());
         };
-        kill(&mut tool);
-        // A killed tool stuck in a kernel wait can exit late or never.
-        thread::spawn(move || tool.wait());
-        return Err(stopped);
+        if progress.is_cancelled() {
+            return Err(Cancelled.into());
+        }
+        if let Some(timeout) = timeout.filter(|&limit| started.elapsed() > limit) {
+            return Err(ToolError::TimedOut {
+                program: tool.program.clone(),
+                timeout,
+                log: tool.log.clone(),
+            });
+        }
+        thread::sleep(POLL_INTERVAL);
     }
 }
 
