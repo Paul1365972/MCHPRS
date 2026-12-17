@@ -302,14 +302,14 @@ impl Plot {
                 return;
             }
         };
-        error!("Redpiler failed to compile: {error}");
+        error!("Redpiler failed to compile: {error:#}");
         self.world.redstone.ticks = TickQueue::new(compiling.before.ticks);
         let advice = match error.downcast_ref() {
             Some(CompileError::Stale(_)) => " Run //update -p to bring every block up to date.",
             _ => "",
         };
         self.broadcast(&format!(
-            "Redpiler failed and was stopped: {error}.{advice}"
+            "Redpiler failed and was stopped: {error:#}.{advice}"
         ));
         self.run_world();
     }
