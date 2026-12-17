@@ -13,6 +13,7 @@ const OBJECTIVE: &str = "plot_status";
 const SIDEBAR: u8 = 1;
 const CLIENT_MAX_LINES: usize = 15;
 const PROGRESS_BAR_WIDTH: usize = 20;
+const FLAGS_CHARS_MAX: usize = 16;
 
 const TITLE: &str = "#FFB000";
 const LABEL: &str = "#E5E7EB";
@@ -232,8 +233,13 @@ fn push_probes(lines: &mut Vec<Line>, probes: &[ProbeStatus]) {
 fn push_backend(lines: &mut Vec<Line>, backend: &BackendConfig) {
     lines.push(Line::new("Backend", colored(backend.name(), ACCENT)));
     let flags = backend.flags().to_string();
-    if !flags.is_empty() {
-        lines.push(Line::new("Flags", colored(&flags, ACCENT)));
+    let mut shown: String = flags.chars().take(FLAGS_CHARS_MAX).collect();
+    if shown != flags {
+        shown.pop();
+        shown.push('…');
+    }
+    if !shown.is_empty() {
+        lines.push(Line::new("Flags", colored(&shown, ACCENT)));
     }
 }
 

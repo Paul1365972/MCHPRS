@@ -50,10 +50,10 @@ fn exec_compile(
     flags: FlagValues,
 ) -> CommandResult<()> {
     let backend = backend.with_flags(flags);
-    let name = backend.name().to_owned();
+    let reply = format!("Compiling for {backend}...");
     ctx.plot_mut().stop_redpiler(false);
     ctx.plot_mut()
         .start_redpiler(backend)
         .map_err(|error| CommandError::runtime(error.to_string()))?;
-    ctx.reply(&format!("Compiling for the {name} backend..."))
+    ctx.reply(&reply)
 }
