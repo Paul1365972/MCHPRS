@@ -1,7 +1,6 @@
 use super::circuit_generator::CircuitCase;
 use super::script_generator::{label, moment, script_toml};
 use super::Cases;
-use crate::diff::CompareEvery;
 use crate::numbers::{counted, grouped};
 use crate::oracle::trace::{NodeView, PendingTicks, View};
 use crate::oracle::{Illegal, Step, Verdict};
@@ -30,7 +29,7 @@ impl Failure {
         println!("{:#}", self.problem);
         match &self.case {
             FailedCase::World(described) => println!("{described}"),
-            FailedCase::Circuit(case, [first, second], compare_every) => {
+            FailedCase::Circuit(case, replay_arguments) => {
                 let write = |extension: &str, text: &str| {
                     let path = Path::new(FAILED_CASE_DIRECTORY).join(format!("{seed}.{extension}"));
                     fs::write(&path, text)
@@ -44,12 +43,7 @@ impl Failure {
                 write("ril", &ril)?;
                 let script_path = write("toml", &toml)?;
                 println!("{ril}\n{toml}");
-                let replay = script_path.display();
-                let steps = match compare_every {
-                    CompareEvery::Tick => "",
-                    CompareEvery::Step => " --steps",
-                };
-                println!("rilc diff {replay}{steps} -b \"{first}\" -b \"{second}\"");
+                println!("rilc diff {} {replay_arguments}", script_path.display());
             }
         }
         println!();
@@ -58,7 +52,7 @@ impl Failure {
 }
 
 pub enum FailedCase {
-    Circuit(Box<CircuitCase>, [String; 2], CompareEvery),
+    Circuit(Box<CircuitCase>, String),
     World(String),
 }
 

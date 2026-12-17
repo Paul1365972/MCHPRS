@@ -31,18 +31,14 @@ pub fn command(inputs: &[PathBuf], configs: [&BackendConfig; 2], cases: &Cases) 
                 (format!("diff {named_configs}"), case)
             }
         };
-        let compare_every = match seed.is_multiple_of(2) {
-            true => CompareEvery::Step,
-            false => CompareEvery::Tick,
+        let (compare_every, replay_arguments) = match seed.is_multiple_of(2) {
+            true => (CompareEvery::Step, format!("--steps {named_configs}")),
+            false => (CompareEvery::Tick, named_configs.clone()),
         };
         caught(|| check(&case, configs, seed, compare_every)).map_err(|problem| Failure {
             command,
             problem,
-            case: FailedCase::Circuit(
-                Box::new(case),
-                configs.map(BackendConfig::to_string),
-                compare_every,
-            ),
+            case: FailedCase::Circuit(Box::new(case), replay_arguments),
         })
     })
 }

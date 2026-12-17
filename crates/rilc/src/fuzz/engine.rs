@@ -4,7 +4,6 @@ use super::rng::Rng;
 use super::script_generator::{label, moment};
 use super::{Cases, GivenCircuits};
 use crate::backend_config::BackendConfig;
-use crate::diff::CompareEvery;
 use crate::oracle::trace::{TraceContents, Tracer};
 use crate::oracle::{Oracle, Verdict};
 use crate::{Error, Outcome};
@@ -97,11 +96,12 @@ pub fn command(inputs: &[PathBuf], cases: &Cases) -> Outcome {
             }
         };
         caught(|| check(&case, &direct)).map_err(|problem| {
-            let replayed_configs = [&reference, &direct].map(|config| case.config(config));
+            let [reference, direct] = [&reference, &direct].map(|config| case.config(config));
+            let replay_arguments = format!("-b \"{reference}\" -b \"{direct}\"");
             Failure {
                 command,
                 problem,
-                case: FailedCase::Circuit(Box::new(case), replayed_configs, CompareEvery::Tick),
+                case: FailedCase::Circuit(Box::new(case), replay_arguments),
             }
         })
     })
