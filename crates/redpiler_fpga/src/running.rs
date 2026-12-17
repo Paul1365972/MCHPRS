@@ -102,19 +102,17 @@ impl Worker {
                 self.replace_goal();
             }
             Command::Run(run) => self.run(run)?,
-            Command::ApplyInput(node, input) => {
-                match self.engine.apply_input_and_record_shown(node, input) {
-                    Ok(()) => {
-                        self.record_changes();
-                        self.finish_counted_run();
-                        self.deliver();
-                    }
-                    Err(ApplyInputError::Refused(error)) => {
-                        self.pending.events.push(Event::Refused(node, error));
-                    }
-                    Err(ApplyInputError::Simulation(error)) => return Err(error),
+            Command::ApplyInput(node, input) => match self.engine.apply_input(node, input) {
+                Ok(()) => {
+                    self.record_changes();
+                    self.finish_counted_run();
+                    self.deliver();
                 }
-            }
+                Err(ApplyInputError::Refused(error)) => {
+                    self.pending.events.push(Event::Refused(node, error));
+                }
+                Err(ApplyInputError::Simulation(error)) => return Err(error),
+            },
             Command::Watch(_) => {}
             Command::Show(scope) => {
                 self.show(scope)?;

@@ -17,13 +17,14 @@ mchprs_redstone = { path = "../redstone" }
 mchprs_simulation = { path = "../simulation" }
 mchprs_syntax = { path = "../syntax" }
 anyhow = { workspace = true }
+bincode = { workspace = true }
+indexmap = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serialport = { version = "4.7", default-features = false, features = ["usbportinfo-interface"] }
 sha2 = { workspace = true }
 strum = { workspace = true, features = ["derive"] }
 tempfile = { workspace = true }
-thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]

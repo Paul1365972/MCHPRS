@@ -17,20 +17,10 @@ use std::num::NonZero;
 use std::path::Path;
 use std::process::Command;
 use std::thread;
-use template::Template;
 
 pub const FILE: &str = "tick.sv";
 // Starting Yosys takes as long as two tick templates.
 const PROCESS_SCRIPTS_MIN: usize = 8;
-pub const COMPOSER: [&str; 7] = [
-    include_str!("expr.rs"),
-    include_str!("tick.rs"),
-    include_str!("tick/gates.rs"),
-    include_str!("tick/graph.rs"),
-    include_str!("tick/netlist.rs"),
-    include_str!("tick/template.rs"),
-    include_str!("tick/wiring.rs"),
-];
 
 pub fn compose(
     directory: &Path,
@@ -39,9 +29,7 @@ pub fn compose(
     progress: &Progress,
 ) -> Result<(), CompileError> {
     let artifacts = directory.join("templates");
-    fs::create_dir(&artifacts)
-        .context("creating template directory")
-        .map_err(CompileError::Failed)?;
+    fs::create_dir(&artifacts).context("creating template directory")?;
     let mut variants = Vec::new();
     for (id, variant) in graph.variants.iter().enumerate() {
         let module = variant.module;
@@ -70,24 +58,21 @@ write_rtlil templates/transition{id}.il
     yosys(directory, "variants", &variants, progress)?;
     let transitions = (0..graph.variants.len())
         .map(|id| Module::read(&artifacts, &format!("transition{id}")))
-        .collect::<anyhow::Result<Vec<_>>>()
-        .map_err(CompileError::Failed)?;
+        .collect::<anyhow::Result<Vec<_>>>()?;
     let mut ports = Vec::new();
     let mut ticks = Vec::new();
-    for (id, shape) in graph.shapes.iter().enumerate() {
-        let variant = shape.variant;
-        let template = Template::build(id, shape, &transitions[variant])
-            .with_context(|| format!("building tick template {id}"))
-            .map_err(CompileError::Failed)?;
-        fs::write(artifacts.join(format!("cell{id}.sv")), template.rtl)
-            .context("writing tick template")
-            .map_err(CompileError::Failed)?;
-        ports.push(template.inputs);
+    for (id, template) in graph.templates.iter().enumerate() {
+        let variant = template.variant;
+        let (rtl, inputs) = template::build(id, template, &transitions[variant])
+            .with_context(|| format!("building tick template {id}"))?;
+        fs::write(artifacts.join(format!("template{id}.sv")), rtl)
+            .context("writing tick template")?;
+        ports.push(inputs);
         ticks.push(format!(
             "design -reset
 read_rtlil templates/transition{variant}.il
-read_verilog -sv templates/cell{id}.sv
-hierarchy -top cell{id}
+read_verilog -sv templates/template{id}.sv
+hierarchy -top template{id}
 proc
 flatten
 opt -full
@@ -97,7 +82,7 @@ abc -g simple
 opt -full
 dffunmap -srst-only
 opt_clean -purge
-write_json templates/cell{id}.json
+write_json templates/template{id}.json
 "
         ));
     }
@@ -105,9 +90,9 @@ write_json templates/cell{id}.json
     let emit = || -> anyhow::Result<()> {
         let mut out = BufWriter::new(File::create(directory.join(FILE))?);
         let mut interfaces = Vec::new();
-        for (id, (shape, inputs)) in graph.shapes.iter().zip(ports).enumerate() {
-            let module = Module::read(&artifacts, &format!("cell{id}"))?;
-            let (rtl, interface) = gates::emit(id, shape, inputs, &module)
+        for (id, (template, inputs)) in graph.templates.iter().zip(ports).enumerate() {
+            let module = Module::read(&artifacts, &format!("template{id}"))?;
+            let (rtl, interface) = gates::emit(id, template, inputs, &module)
                 .with_context(|| format!("emitting tick template {id}"))?;
             out.write_all(rtl.as_bytes())?;
             interfaces.push(interface);
@@ -115,9 +100,7 @@ write_json templates/cell{id}.json
         wiring::emit(&mut out, graph, &interfaces)?;
         Ok(out.flush()?)
     };
-    emit()
-        .context("writing composed tick")
-        .map_err(CompileError::Failed)
+    Ok(emit().context("writing composed tick")?)
 }
 
 fn yosys(
@@ -137,14 +120,12 @@ fn yosys(
             .step_by(processes)
             .cloned()
             .collect();
-        fs::write(directory.join(format!("{name}.ys")), script)
-            .context("writing Yosys script")
-            .map_err(CompileError::Failed)?;
+        fs::write(directory.join(format!("{name}.ys")), script).context("writing Yosys script")?;
         let mut tool = Command::new("yosys");
         tool.current_dir(directory)
             .args(["-q", "-s", &format!("{name}.ys")]);
         tools.push((tool, directory.join(format!("{name}.log"))));
     }
     let tools = tools.iter_mut().map(|(tool, log)| (tool, log.as_path()));
-    Ok(process::run_all(tools, None, progress)?)
+    process::run_all(tools, None, progress)
 }

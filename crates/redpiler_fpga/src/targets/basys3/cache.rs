@@ -12,7 +12,6 @@ pub fn root() -> anyhow::Result<PathBuf> {
     };
     set(ROOT_VARIABLE)
         .or_else(|| Some(set("XDG_CACHE_HOME")?.join(DIRECTORY)))
-        .or_else(|| Some(set("LOCALAPPDATA")?.join(DIRECTORY)))
         .or_else(|| Some(set("HOME")?.join(".cache").join(DIRECTORY)))
         .with_context(|| format!("{ROOT_VARIABLE} is not set to a directory for finished builds"))
 }

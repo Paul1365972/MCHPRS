@@ -12,9 +12,9 @@ const OUTPUT: &str = "verilated";
 const EXECUTABLE: &str = "simulation";
 const SIMULATED_CLOCK_HERTZ: f64 = 100e6;
 
-const SOURCES: [SourceFile; 2] = [
-    source!("link/bytes.sv"),
-    source!("targets/verilator/top.sv"),
+const SOURCES: &[SourceFile] = &[
+    source!("link", "bytes.sv"),
+    source!("targets/verilator", "top.sv"),
 ];
 
 pub struct Verilator;
@@ -33,17 +33,16 @@ impl Target for Verilator {
         &["Composing tick", "Building simulation"]
     }
 
+    fn sources(&self) -> &'static [SourceFile] {
+        SOURCES
+    }
+
     fn bring_up(
         &self,
-        build: &mut Build,
+        build: &Build,
         _: &FlagValues,
         progress: &mut Progress,
     ) -> Result<Session, CompileError> {
-        build
-            .add_sources(SOURCES)
-            .context("could not write simulation sources")
-            .map_err(CompileError::Failed)?;
-
         progress.start("Composing tick")?;
         build.compose_tick(progress)?;
 
@@ -54,7 +53,7 @@ impl Target for Verilator {
             .current_dir(directory)
             .args(["--binary", "-j", "0", "--assert", "-Wno-PROCASSINIT"])
             .args(["--top-module", "top", "-Mdir", OUTPUT, "-o", EXECUTABLE])
-            .args(build.files());
+            .args(build.sources());
         process::run(
             &mut verilator,
             &directory.join("verilator.log"),
@@ -64,10 +63,8 @@ impl Target for Verilator {
 
         let executable = directory.join(OUTPUT).join(EXECUTABLE);
         let link = ProcessLink::spawn(&mut Command::new(&executable))
-            .context("could not start simulation")
-            .map_err(CompileError::Failed)?;
+            .context("could not start simulation")?;
         Ok(Session {
-            build_id: build.id(),
             link: Box::new(link),
             clock_hertz: SIMULATED_CLOCK_HERTZ,
             clock_pace: ClockPace::Simulated,

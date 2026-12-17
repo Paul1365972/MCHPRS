@@ -7,13 +7,13 @@ use mchprs_redpiler::graph::NodeState;
 use mchprs_redpiler::nodes::Snapshot;
 use mchprs_redstone::tick_queue::PendingTick;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadbackScope {
     All,
     Observed,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone)]
 pub struct StateLayout {
     scope: ReadbackScope,
     registers: Vec<Vec<(Register, usize)>>,

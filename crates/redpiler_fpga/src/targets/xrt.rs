@@ -39,7 +39,7 @@ const BOARD_HOST: Flag = Flag::valued(
 const DIRECTORY_VARIABLE: &str = "MCHPRS_XRT_DIRECTORY";
 const SETUP_VARIABLE: &str = "MCHPRS_XRT_SETUP";
 
-const KERNEL: SourceFile = source!("targets/xrt/kernel.sv");
+const SOURCES: &[SourceFile] = &[source!("targets/xrt", "kernel.sv")];
 
 const CARD_PARTS: [(&str, &str); 3] = [
     ("u55c", "xcu55c-fsvh2892-2L-e"),
@@ -115,9 +115,7 @@ impl Site {
         progress: &Progress,
     ) -> Result<String, CompileError> {
         process::run(&mut host.tool(&self.script(commands)), log, None, progress)?;
-        let output = fs::read(log)
-            .with_context(|| format!("could not read {}", log.display()))
-            .map_err(CompileError::Failed)?;
+        let output = fs::read(log).with_context(|| format!("could not read {}", log.display()))?;
         Ok(String::from_utf8_lossy(&output).into_owned())
     }
 }
@@ -149,9 +147,13 @@ impl Target for Xrt {
         ]
     }
 
+    fn sources(&self) -> &'static [SourceFile] {
+        SOURCES
+    }
+
     fn bring_up(
         &self,
-        build: &mut Build,
+        build: &Build,
         flags: &FlagValues,
         progress: &mut Progress,
     ) -> Result<Session, CompileError> {
@@ -166,11 +168,6 @@ impl Target for Xrt {
             .transpose()
             .map_err(|_| unsupported("--clock-mhz needs a positive whole number of MHz"))?;
         let site = Site::new(flags)?;
-        build
-            .add_sources([KERNEL])
-            .and_then(|()| build.add_files(vitis::SCRIPTS))
-            .context("could not write the kernel sources")
-            .map_err(CompileError::Failed)?;
         let build_id = build.id();
         let finished_build = match clock_megahertz {
             Some(megahertz) => format!("{}/{build_id:08x}-{megahertz}mhz", platform.name),
@@ -208,11 +205,8 @@ impl Target for Xrt {
 
         progress.start("Starting bridge")?;
         let xclbin = format!("{finished_build}/{}", vitis::XCLBIN);
-        let link = bridge::start(&site, &xclbin)
-            .context("could not start the bridge")
-            .map_err(CompileError::Failed)?;
+        let link = bridge::start(&site, &xclbin).context("could not start the bridge")?;
         Ok(Session {
-            build_id,
             link: Box::new(link),
             clock_hertz,
             clock_pace: ClockPace::RealTime,

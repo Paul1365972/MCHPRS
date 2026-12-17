@@ -2,7 +2,7 @@ mod basys3;
 mod verilator;
 mod xrt;
 
-use crate::build_files::Build;
+use crate::build_files::{Build, SourceFile};
 use crate::link::Link;
 use crate::progress::Progress;
 use mchprs_simulation::backend::CompileError;
@@ -17,7 +17,6 @@ pub enum ClockPace {
 }
 
 pub struct Session {
-    pub build_id: u32,
     pub link: Box<dyn Link>,
     pub clock_hertz: f64,
     pub clock_pace: ClockPace,
@@ -33,9 +32,11 @@ pub trait Target: Sync {
 
     fn stages(&self) -> &'static [&'static str];
 
+    fn sources(&self) -> &'static [SourceFile];
+
     fn bring_up(
         &self,
-        build: &mut Build,
+        build: &Build,
         flags: &FlagValues,
         progress: &mut Progress,
     ) -> Result<Session, CompileError>;

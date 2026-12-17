@@ -22,7 +22,7 @@ module top;
     int tx_bytes = 0;
     int expected_bytes;
     logic [63:0] raw_request;
-    circuit_pkg::request_t parsed_request;
+    pkg::request_t parsed_request;
 
     always #1 clock = ~clock;
 
@@ -73,14 +73,14 @@ module top;
                 @(negedge clock);
                 rx_valid = 0;
             end
-            parsed_request = circuit_pkg::request_t'(raw_request);
+            parsed_request = pkg::request_t'(raw_request);
             unique case (parsed_request.contents)
-                circuit_pkg::CONTENTS_SHOWN:
-                    expected_bytes = (circuit_pkg::HEADER_WORDS + circuit_pkg::SHOWN_WORDS) * 4;
-                circuit_pkg::CONTENTS_ALL:
-                    expected_bytes = (circuit_pkg::HEADER_WORDS + circuit_pkg::STATE_WORDS) * 4;
+                pkg::CONTENTS_SHOWN:
+                    expected_bytes = (pkg::HEADER_WORDS + circuit_pkg::SHOWN_WORDS) * 4;
+                pkg::CONTENTS_ALL:
+                    expected_bytes = (pkg::HEADER_WORDS + circuit_pkg::STATE_WORDS) * 4;
                 default:
-                    expected_bytes = circuit_pkg::HEADER_WORDS * 4;
+                    expected_bytes = pkg::HEADER_WORDS * 4;
             endcase
             wait (tx_bytes >= expected_bytes);
             tx_bytes = 0;

@@ -16,7 +16,7 @@ module circuit (
     output logic paused
 );
     logic hold;
-    circuit_pkg::request_t held_request;
+    pkg::request_t held_request;
     logic acknowledge;
     logic [63:0] ticks;
     logic [circuit_pkg::STATE_BITS-1:0] state;
@@ -24,7 +24,7 @@ module circuit (
     logic ticking;
     logic taken_valid;
     logic [circuit_pkg::NODE_BITS-1:0] taken_node;
-    circuit_pkg::input_t taken_input;
+    pkg::input_t taken_input;
     logic shown_read;
 
     control control (

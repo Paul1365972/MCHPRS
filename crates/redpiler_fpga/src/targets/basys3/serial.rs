@@ -1,5 +1,5 @@
-use super::Board;
 use crate::link::{read_words, Link};
+use anyhow::{bail, Context};
 use serialport::{ClearBuffer, SerialPort, SerialPortType};
 use std::fmt;
 use std::fs;
@@ -7,6 +7,11 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+const USB_MANUFACTURER: &str = "Digilent";
+// FT2232HQ channel 0 is JTAG; channel 1 is UART.
+const SERIAL_INTERFACE_NUMBER: u8 = 1;
+// 100 MHz / 25 = 4 Mbaud = FT2232HQ 12 MHz / 3; board_pkg.sv holds the same rate.
+const BAUD: u32 = 4_000_000;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,61 +20,46 @@ pub struct BoardPort {
     pub usb_serial_number: String,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum BoardPortError {
-    #[error("could not list serial ports")]
-    List(#[from] serialport::Error),
-    #[error("no serial port of a {0} board is attached")]
-    NoBoard(&'static str),
-    #[error("several boards are attached, choose one with --port: {}", paths(.0))]
-    SeveralBoards(Vec<PathBuf>),
-    #[error("{} is not the serial port of a USB device", .0.display())]
-    NotUsb(PathBuf),
-    #[error("{} has no USB serial number", .0.display())]
-    NoSerialNumber(PathBuf),
-}
-
-pub fn find_port(board: &Board, given: Option<&Path>) -> Result<BoardPort, BoardPortError> {
+pub fn find_port(given: Option<&Path>) -> anyhow::Result<BoardPort> {
     let given = given.map(|given| fs::canonicalize(given).unwrap_or(given.to_owned()));
-    let listed = serialport::available_ports()?;
-    if let Some(given) = given {
-        let port = listed
-            .into_iter()
-            .find(|port| Path::new(&port.port_name) == given)
-            .ok_or_else(|| BoardPortError::NotUsb(given.clone()))?;
+    let listed = serialport::available_ports().context("could not list serial ports")?;
+    let ports = listed.into_iter().filter_map(|port| {
         let SerialPortType::UsbPort(usb) = port.port_type else {
-            return Err(BoardPortError::NotUsb(given));
+            return None;
         };
-        let usb_serial_number = usb
-            .serial_number
-            .ok_or_else(|| BoardPortError::NoSerialNumber(given.clone()))?;
-        return Ok(BoardPort {
-            path: given,
+        let path = PathBuf::from(port.port_name);
+        let is_wanted = match &given {
+            Some(given) => path == *given,
+            None => {
+                usb.manufacturer.as_deref() == Some(USB_MANUFACTURER)
+                    && usb.interface == Some(SERIAL_INTERFACE_NUMBER)
+            }
+        };
+        let usb_serial_number = usb.serial_number?;
+        is_wanted.then_some(BoardPort {
+            path,
             usb_serial_number,
-        });
-    }
-    let mut ports: Vec<_> = listed
-        .into_iter()
-        .filter_map(|port| {
-            let SerialPortType::UsbPort(usb) = port.port_type else {
-                return None;
-            };
-            let is_wanted = usb.manufacturer.as_deref() == Some(board.usb_manufacturer)
-                && usb.interface == Some(board.serial_interface_number);
-            let usb_serial_number = usb.serial_number?;
-            is_wanted.then_some(BoardPort {
-                path: PathBuf::from(port.port_name),
-                usb_serial_number,
-            })
         })
-        .collect();
-    match ports.len() {
-        0 => Err(BoardPortError::NoBoard(board.usb_manufacturer)),
-        1 => Ok(ports.remove(0)),
-        _ => {
-            let paths = ports.into_iter().map(|port| port.path).collect();
-            Err(BoardPortError::SeveralBoards(paths))
+    });
+    match <[BoardPort; 1]>::try_from(ports.collect::<Vec<_>>()) {
+        Ok([port]) => Ok(port),
+        Err(ports) if !ports.is_empty() => {
+            let paths: Vec<String> = ports
+                .iter()
+                .map(|port| port.path.display().to_string())
+                .collect();
+            bail!(
+                "several boards are attached, choose one with --port: {}",
+                paths.join(", ")
+            )
         }
+        Err(_) => match given {
+            Some(given) => bail!(
+                "{} is not the serial port of a USB device with a serial number",
+                given.display()
+            ),
+            None => bail!("no serial port of a {USB_MANUFACTURER} board is attached"),
+        },
     }
 }
 
@@ -78,8 +68,8 @@ pub struct SerialLink {
 }
 
 impl SerialLink {
-    pub fn open(path: &Path, baud: u32) -> Result<SerialLink, serialport::Error> {
-        let port = serialport::new(path.to_string_lossy(), baud)
+    pub fn open(path: &Path) -> Result<SerialLink, serialport::Error> {
+        let port = serialport::new(path.to_string_lossy(), BAUD)
             .timeout(ANSWER_TIMEOUT)
             .open_native()?;
         if let Err(error) = set_low_latency(&port) {
@@ -162,12 +152,4 @@ fn set_low_latency(port: &serialport::TTYPort) -> io::Result<()> {
 #[cfg(not(target_os = "linux"))]
 fn set_low_latency<T>(_: &T) -> io::Result<()> {
     Ok(())
-}
-
-fn paths(ports: &[PathBuf]) -> String {
-    ports
-        .iter()
-        .map(|port| port.display().to_string())
-        .collect::<Vec<_>>()
-        .join(", ")
 }

@@ -1,90 +1,97 @@
-use crate::lower::NodeModule;
-use crate::process::ToolError;
+use crate::design::Design;
 use crate::progress::Progress;
 use crate::tick;
-use crate::verilog::Design;
 use anyhow::Context;
 use mchprs_simulation::backend::CompileError;
-use sha2::{Digest, Sha256};
-use std::io::{self, BufWriter};
 use std::path::Path;
 use std::{fs, iter};
-use strum::VariantArray;
 use tempfile::TempDir;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SourceFile<'a> {
-    pub path: &'static str,
-    pub text: &'a str,
+#[derive(Debug, Clone, Copy)]
+pub struct SourceFile {
+    pub name: &'static str,
+    pub text: &'static str,
+}
+
+impl SourceFile {
+    pub fn write(&self, directory: &Path) -> anyhow::Result<()> {
+        let path = directory.join(self.name);
+        fs::write(&path, self.text).with_context(|| format!("could not write {}", path.display()))
+    }
 }
 
 macro_rules! source {
-    ($path:literal) => {
+    ($name:literal) => {
+        $crate::build_files::source!(".", $name)
+    };
+    ($directory:literal, $name:literal) => {
         $crate::build_files::SourceFile {
-            path: $path,
-            text: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/rtl/", $path)),
+            name: $name,
+            text: include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/rtl/",
+                $directory,
+                "/",
+                $name
+            )),
         }
     };
 }
 pub(crate) use source;
 
 const PACKAGE: SourceFile = source!("pkg.sv");
-const TIMER: SourceFile = source!("nodes/timer.sv");
-const CORE: &[SourceFile] = &[
+const CIRCUIT_PACKAGE: &str = "circuit_pkg.sv";
+const NODES: [SourceFile; 15] = [
+    source!("nodes", "timer.sv"),
+    source!("nodes", "binary_input.sv"),
+    source!("nodes", "strength_input.sv"),
+    source!("nodes", "button.sv"),
+    source!("nodes", "plate.sv"),
+    source!("nodes", "torch.sv"),
+    source!("nodes", "repeater.sv"),
+    source!("nodes", "repeater_prioritized.sv"),
+    source!("nodes", "repeater_prioritized_pulse_free.sv"),
+    source!("nodes", "comparator_one_bit.sv"),
+    source!("nodes", "comparator.sv"),
+    source!("nodes", "lamp.sv"),
+    source!("nodes", "trapdoor.sv"),
+    source!("nodes", "redstone_wire.sv"),
+    source!("nodes", "note_block.sv"),
+];
+const CORE: [SourceFile; 4] = [
     source!("readback.sv"),
     source!("control.sv"),
     source!("sequencer.sv"),
     source!("circuit.sv"),
 ];
-const CIRCUIT_PACKAGE: &str = "circuit_pkg.sv";
-const PACKAGES: &[&str] = &[PACKAGE.path, CIRCUIT_PACKAGE];
-
-fn node_rtl<'a>() -> impl Iterator<Item = SourceFile<'a>> {
-    iter::once(TIMER).chain(NodeModule::VARIANTS.iter().map(|module| module.source()))
-}
-
-fn core_rtl<'a>() -> impl Iterator<Item = SourceFile<'a>> {
-    iter::once(PACKAGE)
-        .chain(node_rtl())
-        .chain(CORE.iter().copied())
-}
 
 #[derive(Debug)]
 pub struct Build<'a> {
     design: &'a Design,
     directory: TempDir,
-    target: Vec<&'static str>,
-    hash: Sha256,
+    target_sources: &'static [SourceFile],
 }
 
-impl<'design> Build<'design> {
-    pub fn create(design: &'design Design) -> Result<Self, CompileError> {
+impl<'a> Build<'a> {
+    pub fn new(
+        design: &'a Design,
+        target_sources: &'static [SourceFile],
+    ) -> Result<Self, CompileError> {
         let directory = tempfile::Builder::new()
             .prefix("mchprs-fpga-")
             .tempdir()
-            .context("could not create the build directory")
-            .map_err(CompileError::Failed)?;
-        let mut build = Build {
-            directory,
-            design,
-            target: Vec::new(),
-            hash: Sha256::new(),
-        };
-        build
-            .add_circuit()
-            .context("could not write circuit sources")
-            .map_err(CompileError::Failed)?;
-        Ok(build)
-    }
-
-    fn add_circuit(&mut self) -> io::Result<()> {
-        let design = (&self.design.graph, &self.design.layout);
-        serde_json::to_writer(BufWriter::new(&mut self.hash), &design)?;
-        for source in tick::COMPOSER {
-            self.hash.update(source);
+            .context("could not create the build directory")?;
+        let sources = iter::once(&PACKAGE).chain(&NODES).chain(&CORE);
+        for source in sources.chain(target_sources) {
+            source.write(directory.path())?;
         }
-        self.hash.update(self.design.package(0));
-        self.add_files(core_rtl())
+        fs::write(directory.path().join(CIRCUIT_PACKAGE), &design.package)
+            .context("could not write the circuit package")?;
+        Ok(Build {
+            design,
+            directory,
+            target_sources,
+        })
     }
 
     pub fn directory(&self) -> &Path {
@@ -95,75 +102,31 @@ impl<'design> Build<'design> {
         self.directory
     }
 
-    pub fn add_files<'a>(
-        &mut self,
-        files: impl IntoIterator<Item = SourceFile<'a>>,
-    ) -> io::Result<()> {
-        for file in files {
-            self.hash.update(file.path);
-            self.hash.update([0]);
-            self.hash.update(file.text.len().to_le_bytes());
-            self.hash.update(file.text);
-            let path = self.directory.path().join(file.path);
-            fs::create_dir_all(path.parent().unwrap_or(&path))?;
-            fs::write(path, file.text)?;
-        }
-        Ok(())
-    }
-
-    pub fn add_sources<'a>(
-        &mut self,
-        sources: impl IntoIterator<Item = SourceFile<'a>>,
-    ) -> io::Result<()> {
-        for source in sources {
-            self.add_files([source])?;
-            self.target.push(source.path);
-        }
-        Ok(())
-    }
-
     pub fn id(&self) -> u32 {
-        let hash = self.hash.clone().finalize();
-        u32::from_le_bytes(hash[..4].try_into().unwrap())
+        self.design.build_id
     }
 
     pub fn compose_tick(&self, progress: &Progress) -> Result<(), CompileError> {
-        let package = self.design.package(self.id());
-        fs::write(self.directory().join(CIRCUIT_PACKAGE), package)
-            .context("could not write the circuit package")
-            .map_err(CompileError::Failed)?;
-        let read = PACKAGES
-            .iter()
-            .copied()
-            .chain(node_rtl().map(|source| source.path))
-            .collect::<Vec<_>>()
-            .join(" ");
-        tick::compose(self.directory(), &read, &self.design.graph, progress)
+        let read: Vec<&str> = iter::once(&PACKAGE)
+            .chain(&NODES)
+            .map(|source| source.name)
+            .collect();
+        let graph = &self.design.graph;
+        tick::compose(self.directory(), &read.join(" "), graph, progress)
     }
 
-    pub fn files(&self) -> Vec<&'static str> {
-        PACKAGES
-            .iter()
-            .copied()
-            .chain([tick::FILE])
-            .chain(CORE.iter().map(|source| source.path))
-            .chain(self.target.iter().copied())
+    pub fn sources(&self) -> Vec<&'static str> {
+        let rest = CORE.iter().chain(self.target_sources);
+        [PACKAGE.name, CIRCUIT_PACKAGE, tick::FILE]
+            .into_iter()
+            .chain(rest.map(|source| source.name))
             .collect()
     }
 
-    pub fn keep_if_a_tool_failed(&mut self, error: CompileError) -> CompileError {
+    pub fn keep_on_failure(&mut self, error: CompileError) -> CompileError {
         let CompileError::Failed(error) = error else {
             return error;
         };
-        let a_tool_failed = error.chain().any(|cause| {
-            matches!(
-                cause.downcast_ref::<ToolError>(),
-                Some(ToolError::Failed { .. } | ToolError::TimedOut { .. } | ToolError::Io { .. })
-            )
-        });
-        if !a_tool_failed {
-            return CompileError::Failed(error);
-        }
         self.directory.disable_cleanup(true);
         let kept = format!("build files kept in {}", self.directory.path().display());
         CompileError::Failed(error.context(kept))

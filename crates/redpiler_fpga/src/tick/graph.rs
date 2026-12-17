@@ -1,12 +1,11 @@
 use crate::expr::{Encoding, Expr, Expressions};
 use crate::layout::StateLayout;
-use crate::lower::{CircuitSignal, FiringPort, Instance, NodeModule, Parameter};
+use crate::lower::{ControlSignal, Instance, NodeModule, Parameter, Strobe};
+use indexmap::IndexSet;
 use mchprs_redpiler::circuit::NodeId;
 use mchprs_redpiler::graph::{LinkKind, SignalKind};
 use mchprs_redstone::tick_queue::TickPriority;
 use serde::Serialize;
-use std::collections::HashMap;
-use std::hash::Hash;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 pub struct ModuleVariant {
@@ -15,16 +14,16 @@ pub struct ModuleVariant {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
-pub struct Shape {
+pub struct Template {
     pub variant: usize,
     pub power: &'static str,
     pub exposed: Vec<(&'static str, usize)>,
-    pub host: Vec<CircuitSignal>,
-    pub firing: Vec<(FiringPort, TickPriority)>,
+    pub control_signals: Vec<ControlSignal>,
+    pub strobes: Vec<(Strobe, TickPriority)>,
     pub inputs: Vec<(&'static str, Encoding)>,
 }
 
-impl Shape {
+impl Template {
     pub fn outputs(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.power).chain(
             self.exposed
@@ -37,7 +36,7 @@ impl Shape {
 
 #[derive(Debug, Serialize)]
 pub struct Node {
-    pub shape: usize,
+    pub template: usize,
     pub inputs: Vec<Expr>,
     pub offsets: Vec<usize>,
 }
@@ -45,7 +44,7 @@ pub struct Node {
 #[derive(Debug, Serialize)]
 pub struct Graph {
     pub variants: Vec<ModuleVariant>,
-    pub shapes: Vec<Shape>,
+    pub templates: Vec<Template>,
     pub nodes: Vec<Option<Node>>,
 }
 
@@ -59,8 +58,8 @@ impl Graph {
         layout: &StateLayout,
         expressions: &Expressions,
     ) -> Self {
-        let mut variants = HashMap::new();
-        let mut shapes = HashMap::new();
+        let mut variants = IndexSet::new();
+        let mut templates = IndexSet::new();
         let nodes = instances
             .iter()
             .enumerate()
@@ -91,38 +90,30 @@ impl Graph {
                     .unzip();
                 let (exposed, offsets) = instance
                     .all_registers()
-                    .filter_map(|reg| Some(((reg.port(), reg.width()), layout.offset(id, reg)?)))
+                    .filter_map(|register| {
+                        let offset = layout.offset(id, register)?;
+                        Some(((register.port(), register.width()), offset))
+                    })
                     .unzip();
-                let shape = Shape {
-                    variant: intern(&mut variants, variant),
+                let template = Template {
+                    variant: variants.insert_full(variant).0,
                     power: instance.power.port(),
                     inputs: ports,
                     exposed,
-                    host: instance.circuit_signals.clone(),
-                    firing: instance.firing_ports.clone(),
+                    control_signals: instance.control_signals.clone(),
+                    strobes: instance.strobes.clone(),
                 };
                 Some(Node {
-                    shape: intern(&mut shapes, shape),
+                    template: templates.insert_full(template).0,
                     inputs,
                     offsets,
                 })
             })
             .collect();
         Self {
-            variants: in_index_order(variants),
-            shapes: in_index_order(shapes),
+            variants: variants.into_iter().collect(),
+            templates: templates.into_iter().collect(),
             nodes,
         }
     }
-}
-
-fn intern<T: Eq + Hash>(table: &mut HashMap<T, usize>, key: T) -> usize {
-    let next = table.len();
-    *table.entry(key).or_insert(next)
-}
-
-fn in_index_order<T>(table: HashMap<T, usize>) -> Vec<T> {
-    let mut entries: Vec<_> = table.into_iter().collect();
-    entries.sort_unstable_by_key(|(_, index)| *index);
-    entries.into_iter().map(|(key, _)| key).collect()
 }

@@ -1,15 +1,27 @@
+use super::pll::OSCILLATOR_HERTZ;
 use super::serial::BoardPort;
-use super::Board;
-use crate::build_files::Build;
+use crate::build_files::{source, Build, SourceFile};
 use crate::process;
 use crate::progress::Progress;
-use mchprs_simulation::backend::{Cancelled, CompileError};
+use anyhow::{ensure, Context};
+use mchprs_simulation::backend::CompileError;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
-use std::{env, fs, io};
+use std::{env, fs};
+
+pub const PART: &str = "xc7a35tcpg236-1";
+// DS180.
+pub const SLICES: u32 = 5_200;
+// The XC7A35T uses the XC7A50T die.
+const CHIP_DATABASE_DEVICE: &str = "xc7a50t";
+const PRJXRAY_FAMILY: &str = "artix7";
+const OPENFPGALOADER_BOARD: &str = "basys3";
+const TOP_MODULE: &str = "basys3";
+const CONSTRAINTS: SourceFile = source!("targets/basys3", "basys3.xdc");
 
 const SCRIPT: &str = "synthesis.ys";
 const NETLIST: &str = "design.json";
@@ -38,74 +50,19 @@ pub struct Summary {
 }
 
 impl Summary {
-    pub fn read(finished_build: &Path) -> Result<Summary, ToolchainError> {
-        let path = finished_build.join(SUMMARY);
-        serde_json::from_str(&read(&path)?)
-            .map_err(|source| ToolchainError::Report { path, source })
+    pub fn read(finished_build: &Path) -> anyhow::Result<Summary> {
+        read_report(&finished_build.join(SUMMARY))
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum ToolchainError {
-    #[error(transparent)]
-    Tool(#[from] process::ToolError),
-    #[error("could not access {}", path.display())]
-    Io {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("the report {} is not what the tool is known to write", path.display())]
-    Report {
-        path: PathBuf,
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("the report names no clock {0}")]
-    NoClock(&'static str),
-    #[error("the clock {clock} of the board reaches {achieved:.1} of its {required:.1} MHz")]
-    Timing {
-        clock: String,
-        achieved: f64,
-        required: f64,
-    },
-    #[error("{0} is not set to the directory of the prjxray database")]
-    NoDatabase(&'static str),
-}
-
-impl From<Cancelled> for ToolchainError {
-    fn from(cancelled: Cancelled) -> ToolchainError {
-        ToolchainError::Tool(cancelled.into())
-    }
-}
-
-impl From<ToolchainError> for CompileError {
-    fn from(error: ToolchainError) -> CompileError {
-        match error {
-            ToolchainError::Tool(error) => error.into(),
-            error => CompileError::Failed(error.into()),
-        }
-    }
-}
-
-pub fn detect(
-    board: &Board,
-    port: &BoardPort,
-    directory: &Path,
-    progress: &Progress,
-) -> Result<(), ToolchainError> {
-    let mut detect = programmer(board, port, directory);
+pub fn detect(port: &BoardPort, directory: &Path, progress: &Progress) -> Result<(), CompileError> {
+    let mut detect = programmer(port, directory);
     detect.arg("--detect");
     let log = directory.join("detect.log");
-    Ok(process::run(
-        &mut detect,
-        &log,
-        Some(PROGRAMMER_TIMEOUT),
-        progress,
-    )?)
+    process::run(&mut detect, &log, Some(PROGRAMMER_TIMEOUT), progress)
 }
 
-pub fn build(build: &Build, board: &Board, progress: &mut Progress) -> Result<(), ToolchainError> {
+pub fn build(build: &Build, progress: &mut Progress) -> Result<(), CompileError> {
     let directory = build.directory();
     let tool = |program: &str| {
         let mut tool = Command::new(program);
@@ -114,17 +71,16 @@ pub fn build(build: &Build, board: &Board, progress: &mut Progress) -> Result<()
     };
     let log = |name: &str| directory.join(format!("{name}.log"));
     let chip_database = env::var_os(CHIP_DATABASE_DIRECTORY).map(|directory| {
-        let chip_database = format!("chipdb-{}.bin", board.chip_database_device);
+        let chip_database = format!("chipdb-{CHIP_DATABASE_DEVICE}.bin");
         Path::new(&directory).join(chip_database)
     });
-    let database = env::var_os(PRJXRAY_DATABASE_DIRECTORY)
-        .ok_or(ToolchainError::NoDatabase(PRJXRAY_DATABASE_DIRECTORY))?;
-    let database = Path::new(&database).join(board.prjxray_family);
-    fs::write(
-        directory.join(SCRIPT),
-        synthesis_script(&build.files(), board),
-    )
-    .map_err(|source| inaccessible(directory, source))?;
+    let database = env::var_os(PRJXRAY_DATABASE_DIRECTORY).with_context(|| {
+        format!("{PRJXRAY_DATABASE_DIRECTORY} is not set to the directory of the prjxray database")
+    })?;
+    let database = Path::new(&database).join(PRJXRAY_FAMILY);
+    CONSTRAINTS.write(directory)?;
+    fs::write(directory.join(SCRIPT), synthesis_script(&build.sources()))
+        .context("could not write the synthesis script")?;
 
     progress.start("Synthesizing")?;
     let mut yosys = tool("yosys");
@@ -132,31 +88,31 @@ pub fn build(build: &Build, board: &Board, progress: &mut Progress) -> Result<()
     process::run(&mut yosys, &log("synthesis"), None, progress)?;
 
     progress.start("Placing and routing")?;
-    let megahertz = f64::from(board.oscillator_hertz) / 1e6;
+    let megahertz = f64::from(OSCILLATOR_HERTZ) / 1e6;
     let mut nextpnr = tool("nextpnr-himbaechel");
     if let Some(chip_database) = chip_database {
         nextpnr.arg("--chipdb").arg(chip_database);
     }
     nextpnr
-        .args(["--device", board.part, "--json", NETLIST])
-        .args(["-o", &format!("xdc={}", board.constraints.path)])
+        .args(["--device", PART, "--json", NETLIST])
+        .args(["-o", &format!("xdc={}", CONSTRAINTS.name)])
         .args(["-o", &format!("fasm={ASSEMBLY}"), "--report", REPORT])
         .args(["--freq", &megahertz.to_string(), "--timing-allow-fail"]);
     process::run(&mut nextpnr, &log("place-and-route"), None, progress)?;
-    let report = Report::read(&directory.join(REPORT))?;
+    let report: Report = read_report(&directory.join(REPORT))?;
     let fmax_hertz = report.circuit_fmax_hertz()?;
     let slices = used_slices(&read(&directory.join(ASSEMBLY))?);
 
     progress.start("Writing bitstream")?;
     let mut frames = tool("fasm2frames");
     frames.arg("--db-root").arg(&database);
-    frames.args(["--part", board.part, ASSEMBLY, FRAMES]);
+    frames.args(["--part", PART, ASSEMBLY, FRAMES]);
     process::run(&mut frames, &log("frames"), None, progress)?;
     let mut bitstream = tool("xc7frames2bit");
     bitstream
         .arg("--part_file")
-        .arg(database.join(board.part).join("part.yaml"))
-        .args(["--part_name", board.part, "--frm_file", FRAMES])
+        .arg(database.join(PART).join("part.yaml"))
+        .args(["--part_name", PART, "--frm_file", FRAMES])
         .args(["--output_file", BITSTREAM]);
     process::run(&mut bitstream, &log("bitstream"), None, progress)?;
     let summary = Summary {
@@ -165,34 +121,24 @@ pub fn build(build: &Build, board: &Board, progress: &mut Progress) -> Result<()
         flip_flops: report.used(FLIP_FLOPS),
         slices,
     };
-    let path = directory.join(SUMMARY);
     let summary = serde_json::to_string(&summary).expect("a summary is plain numbers");
-    fs::write(&path, summary).map_err(|source| inaccessible(&path, source))
+    Ok(fs::write(directory.join(SUMMARY), summary).context("could not write the summary")?)
 }
 
 pub fn program(
     bitstream: &Path,
-    board: &Board,
     port: &BoardPort,
     directory: &Path,
     progress: &Progress,
-) -> Result<(), ToolchainError> {
-    let mut program = programmer(board, port, directory);
+) -> Result<(), CompileError> {
+    let mut program = programmer(port, directory);
     program.arg(bitstream);
     let log = directory.join("program.log");
-    Ok(process::run(
-        &mut program,
-        &log,
-        Some(PROGRAMMER_TIMEOUT),
-        progress,
-    )?)
+    process::run(&mut program, &log, Some(PROGRAMMER_TIMEOUT), progress)
 }
 
-fn synthesis_script(files: &[&str], board: &Board) -> String {
-    let synthesize = format!(
-        "synth_xilinx -flatten -abc9 -dff -nosrl -nodsp -top {}",
-        board.top_module
-    );
+fn synthesis_script(sources: &[&str]) -> String {
+    let synthesize = format!("synth_xilinx -flatten -abc9 -dff -nosrl -nodsp -top {TOP_MODULE}");
     format!(
         "read_verilog -sv {}\n\
          # openXC7: nextpnr does not time DSPs (-nodsp), SRL cells read back as zeros (-nosrl),\n\
@@ -203,28 +149,28 @@ fn synthesis_script(files: &[&str], board: &Board) -> String {
          -mince {flip_flops} -minsrst {flip_flops}\n\
          {synthesize} -run map_ffs:\n\
          write_json {NETLIST}\n",
-        files.join(" "),
+        sources.join(" "),
         flip_flops = CONTROL_SET_FLIP_FLOPS,
     )
 }
 
-fn programmer(board: &Board, port: &BoardPort, directory: &Path) -> Command {
+fn programmer(port: &BoardPort, directory: &Path) -> Command {
     let mut programmer = Command::new("openFPGALoader");
     programmer.current_dir(directory);
-    let board = board.openfpgaloader_board;
-    programmer.args(["-b", board, "--ftdi-serial", &port.usb_serial_number]);
+    programmer.args(["-b", OPENFPGALOADER_BOARD]);
+    programmer.args(["--ftdi-serial", &port.usb_serial_number]);
     programmer
 }
 
-fn read(path: &Path) -> Result<String, ToolchainError> {
-    fs::read_to_string(path).map_err(|source| inaccessible(path, source))
+fn read(path: &Path) -> anyhow::Result<String> {
+    fs::read_to_string(path).with_context(|| format!("could not read {}", path.display()))
 }
 
-fn inaccessible(path: &Path, source: io::Error) -> ToolchainError {
-    ToolchainError::Io {
-        path: path.to_owned(),
-        source,
-    }
+fn read_report<T: DeserializeOwned>(path: &Path) -> anyhow::Result<T> {
+    serde_json::from_str(&read(path)?).with_context(|| {
+        let path = path.display();
+        format!("the report {path} is not what the tool is known to write")
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -245,25 +191,18 @@ struct Utilization {
 }
 
 impl Report {
-    fn read(path: &Path) -> Result<Report, ToolchainError> {
-        serde_json::from_str(&read(path)?).map_err(|source| ToolchainError::Report {
-            path: path.to_owned(),
-            source,
-        })
-    }
-
-    fn circuit_fmax_hertz(&self) -> Result<f64, ToolchainError> {
-        let slow = |(_, clock): &(&String, &ClockMegahertz)| clock.achieved < clock.constraint;
-        let mut board_clocks = self.fmax.iter().filter(|(net, _)| *net != CIRCUIT_CLOCK);
-        if let Some((net, clock)) = board_clocks.find(slow) {
-            return Err(ToolchainError::Timing {
-                clock: net.clone(),
-                achieved: clock.achieved,
-                required: clock.constraint,
-            });
+    fn circuit_fmax_hertz(&self) -> anyhow::Result<f64> {
+        for (net, clock) in self.fmax.iter().filter(|(net, _)| *net != CIRCUIT_CLOCK) {
+            ensure!(
+                clock.achieved >= clock.constraint,
+                "the clock {net} of the board reaches {:.1} of its {:.1} MHz",
+                clock.achieved,
+                clock.constraint
+            );
         }
         let circuit = self.fmax.get(CIRCUIT_CLOCK);
-        let circuit = circuit.ok_or(ToolchainError::NoClock(CIRCUIT_CLOCK))?;
+        let circuit =
+            circuit.with_context(|| format!("the report names no clock {CIRCUIT_CLOCK}"))?;
         Ok(circuit.achieved * 1e6)
     }
 

@@ -35,7 +35,7 @@ pub enum CompileError {
     #[error("{0}")]
     Unsupported(String),
     #[error(transparent)]
-    Failed(SimulationError),
+    Failed(#[from] SimulationError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

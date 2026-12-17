@@ -1,33 +1,24 @@
 use crate::build_files::Build;
+use crate::design::Design;
 use crate::engine::FpgaEngine;
 use crate::layout::ReadbackScope;
 use crate::progress::Progress;
 use crate::targets::{Target, DEFAULT_TARGET, TARGETS};
-use crate::verilog::Design;
 use mchprs_blocks::BlockPos;
 use mchprs_redpiler::backend::{GraphBackend, GraphContext};
 use mchprs_redpiler::circuit::{Circuit, NodeId};
 use mchprs_redpiler::extract::ExtractOptions;
 use mchprs_redpiler::graph_simulation;
 use mchprs_redpiler::passes::Pass;
-use mchprs_redpiler::ports::WireOutputs;
-use mchprs_redpiler_phase::backend::{PhaseBackend, IO_ONLY, OPTIMIZE};
+use mchprs_redpiler_phase::backend::{PhaseBackend, IO_ONLY};
 use mchprs_simulation::backend::{Backend, CompileContext, CompileError, Source};
 use mchprs_simulation::layout::Layout;
 use mchprs_simulation::Simulation;
 use mchprs_syntax::flag::{Flag, FlagValues};
 use std::sync::LazyLock;
 
-const SHARED_FLAGS: &[Flag] = &[
-    OPTIMIZE,
-    IO_ONLY,
-    WireOutputs::DOTS,
-    WireOutputs::ILLEGAL_STATES,
-    WireOutputs::CROSSES,
-];
-
 static ALL_FLAGS: LazyLock<Vec<Flag>> = LazyLock::new(|| {
-    let mut flags = SHARED_FLAGS.to_vec();
+    let mut flags = PhaseBackend.flags().to_vec();
     for target in TARGETS {
         flags.push(target.switch());
         flags.extend_from_slice(target.flags());
@@ -84,16 +75,15 @@ impl GraphBackend for FpgaBackend {
 
         progress.start("Lowering")?;
         let design = Design::new(circuit, scope)?;
-        let mut build = Build::create(&design)?;
-        let session = match target.bring_up(&mut build, flags, &mut progress) {
+        let mut build = Build::new(&design, target.sources())?;
+        let session = match target.bring_up(&build, flags, &mut progress) {
             Ok(session) => session,
-            Err(error) => return Err(build.keep_if_a_tool_failed(error)),
+            Err(error) => return Err(build.keep_on_failure(error)),
         };
         let keep_alive = session.keep_build_dir.then(|| build.into_directory());
 
         progress.start("Checking circuit")?;
-        let engine = FpgaEngine::connect(session, keep_alive, circuit, design.layout)
-            .map_err(CompileError::Failed)?;
+        let engine = FpgaEngine::connect(session, keep_alive, circuit, design)?;
         progress.finish();
         Ok(Box::new(engine))
     }

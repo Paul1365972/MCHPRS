@@ -1,31 +1,31 @@
 module sequencer (
     input logic clock,
     input logic hold,
-    input circuit_pkg::request_t held_request,
+    input pkg::request_t held_request,
     output logic acknowledge = 0,
     output logic [63:0] ticks,
     output logic paused,
     output logic ticking = 0,
     output logic taken_valid = 0,
     output logic [circuit_pkg::NODE_BITS-1:0] taken_node = 0,
-    output circuit_pkg::input_t taken_input = 0,
+    output pkg::input_t taken_input = 0,
     output logic shown_read
 );
     // A carry chain over all bits of a counter is the longest path of the circuit clock outside
     // the tick, so each counter carries from its low to its high bits through a register.
     localparam int TICKS_LOW_BITS = 32;
-    localparam int COUNT_LOW_BITS = circuit_pkg::COUNT_BITS / 2;
-    localparam int COUNT_HIGH_BITS = circuit_pkg::COUNT_BITS - COUNT_LOW_BITS;
+    localparam int COUNT_LOW_BITS = pkg::COUNT_BITS / 2;
+    localparam int COUNT_HIGH_BITS = pkg::COUNT_BITS - COUNT_LOW_BITS;
 
     (* ASYNC_REG = "TRUE" *) logic [1:0] hold_sync = 0;
     logic apply = 0;
     logic applied = 0;
 
-    circuit_pkg::mode_t mode = circuit_pkg::MODE_PAUSED;
+    pkg::mode_t mode = pkg::MODE_PAUSED;
     logic [COUNT_LOW_BITS-1:0] remaining_low = 0;
     logic remaining_borrow = 0;
     logic [COUNT_HIGH_BITS-1:0] remaining_high = 0;
-    logic [circuit_pkg::COUNT_BITS-1:0] period_start = 0;
+    logic [pkg::COUNT_BITS-1:0] period_start = 0;
     logic period_over = 0;
     logic ready = 0;
     logic applying = 0;
@@ -50,12 +50,12 @@ module sequencer (
     assign held = hold_sync[1];
     assign idle = !ticking && !apply && !taken_valid && !applying && !settling;
     assign let_go = !held && applied;
-    assign run_start = apply && held_request.opcode == circuit_pkg::OP_RUN;
-    assign input_valid = apply && held_request.opcode == circuit_pkg::OP_APPLY_INPUT;
-    assign shown_read = let_go && held_request.contents != circuit_pkg::CONTENTS_NONE;
+    assign run_start = apply && held_request.opcode == pkg::OP_RUN;
+    assign input_valid = apply && held_request.opcode == pkg::OP_APPLY_INPUT;
+    assign shown_read = let_go && held_request.contents != pkg::CONTENTS_NONE;
     assign beginning = !held && ready;
-    assign counting = mode == circuit_pkg::MODE_PERIODIC
-        || (mode == circuit_pkg::MODE_COUNTED && (!ready || beginning));
+    assign counting = mode == pkg::MODE_PERIODIC
+        || (mode == pkg::MODE_COUNTED && (!ready || beginning));
 
     // In the clock after `remaining_low` wraps, `remaining_high` is one too high.
     // `remaining_low` is not 0 then, so `none_remaining` holds in every clock.
@@ -64,7 +64,7 @@ module sequencer (
     assign none_remaining = low_borrow && high_borrow;
 
     assign ticks = {ticks_high, ticks_low};
-    assign paused = mode == circuit_pkg::MODE_PAUSED;
+    assign paused = mode == pkg::MODE_PAUSED;
 
     always_ff @(posedge clock) begin
         hold_sync <= {hold_sync[0], hold};
@@ -82,13 +82,13 @@ module sequencer (
         if (remaining_borrow) remaining_high <= high_less;
         if (period_over) {remaining_high, remaining_low} <= period_start;
         unique case (mode)
-            circuit_pkg::MODE_PAUSED: ready <= 0;
-            circuit_pkg::MODE_UNLIMITED: ready <= 1;
-            circuit_pkg::MODE_COUNTED: if (counting) begin
+            pkg::MODE_PAUSED: ready <= 0;
+            pkg::MODE_UNLIMITED: ready <= 1;
+            pkg::MODE_COUNTED: if (counting) begin
                 ready <= !none_remaining;
-                if (none_remaining) mode <= circuit_pkg::MODE_PAUSED;
+                if (none_remaining) mode <= pkg::MODE_PAUSED;
             end
-            circuit_pkg::MODE_PERIODIC: begin
+            pkg::MODE_PERIODIC: begin
                 if (none_remaining) ready <= 1;
                 else if (beginning) ready <= 0;
                 period_over <= none_remaining;
@@ -96,9 +96,9 @@ module sequencer (
         endcase
         if (run_start) begin
             mode <= held_request.mode;
-            {remaining_high, remaining_low} <= held_request.argument[circuit_pkg::COUNT_BITS-1:0];
+            {remaining_high, remaining_low} <= held_request.argument[pkg::COUNT_BITS-1:0];
             remaining_borrow <= 0;
-            period_start <= held_request.argument[circuit_pkg::COUNT_BITS-1:0];
+            period_start <= held_request.argument[pkg::COUNT_BITS-1:0];
             period_over <= 0;
             ready <= 0;
         end

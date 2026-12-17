@@ -1007,6 +1007,8 @@ name = "mchprs_redpiler_fpga"
 version = "0.5.2-dev"
 dependencies = [
  "anyhow",
+ "bincode",
+ "indexmap",
  "mchprs_blocks",
  "mchprs_redpiler",
  "mchprs_redpiler_phase",
@@ -1020,7 +1022,6 @@ dependencies = [
  "sha2",
  "strum",
  "tempfile",
- "thiserror",
  "tracing",
 ]
 

@@ -21,15 +21,7 @@ pub struct Module {
 
 #[derive(Deserialize)]
 pub struct Port {
-    pub direction: Direction,
     pub bits: Vec<Bit>,
-}
-
-#[derive(Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Direction {
-    Input,
-    Output,
 }
 
 #[derive(Deserialize)]
@@ -37,7 +29,6 @@ pub struct Cell {
     #[serde(rename = "type")]
     pub kind: String,
     pub connections: BTreeMap<String, Vec<Bit>>,
-    pub port_directions: BTreeMap<String, Direction>,
 }
 
 #[derive(Deserialize)]
@@ -67,15 +58,11 @@ impl Module {
             .with_context(|| format!("missing module {name}"))
     }
 
-    pub fn bits(&self, name: &str, direction: Direction) -> anyhow::Result<&[Bit]> {
+    pub fn bits(&self, name: &str) -> anyhow::Result<&[Bit]> {
         let port = self
             .ports
             .get(name)
             .with_context(|| format!("missing port {name}"))?;
-        ensure!(
-            port.direction == direction,
-            "port {name} must be {direction:?}"
-        );
         ensure!(!port.bits.is_empty(), "port {name} has no bits");
         Ok(&port.bits)
     }
@@ -114,7 +101,7 @@ impl Module {
                 net.attributes
                     .within_tick
                     .as_ref()
-                    .is_some_and(|v| v.contains('1'))
+                    .is_some_and(|value| value.contains('1'))
             })
             .flat_map(|net| net.bits.iter().copied())
             .collect()

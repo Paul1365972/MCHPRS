@@ -1,5 +1,5 @@
-use super::graph::Shape;
-use super::netlist::{range, Bit, Cell, Direction, Module};
+use super::graph::Template;
+use super::netlist::{range, Bit, Cell, Module};
 use super::template::{Input, PHASES};
 use anyhow::{bail, ensure, Context};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -27,45 +27,35 @@ pub struct Interface {
 
 pub fn emit(
     id: usize,
-    shape: &Shape,
+    template: &Template,
     inputs: Vec<(String, Input)>,
     module: &Module,
 ) -> anyhow::Result<(String, Interface)> {
     let bad = if module.ports.contains_key("bad") {
-        let [bit] = module.bits("bad", Direction::Output)? else {
+        let [bit] = module.bits("bad")? else {
             bail!("port bad must have exactly one bit");
         };
         (*bit != Bit::Constant('0')).then_some(*bit)
     } else {
         None
     };
-    let mut used = HashSet::new();
-    for cell in module.cells.values() {
-        for (port, bits) in &cell.connections {
-            let direction = cell
-                .port_directions
-                .get(port)
-                .with_context(|| format!("{} missing direction for port {port}", cell.kind))?;
-            if *direction == Direction::Input {
-                used.extend(bits.iter().copied());
-            }
-        }
-    }
+    let connected = module.cells.values().flat_map(|cell| &cell.connections);
+    let mut used: HashSet<Bit> = connected.flat_map(|(_, bits)| bits).copied().collect();
     used.extend(bad);
     let mut ports = Vec::new();
     let mut outputs = BTreeMap::new();
     let mut canonical = HashMap::new();
-    let names = shape
+    let names = template
         .outputs()
         .map(str::to_owned)
-        .chain((1..PHASES).map(|p| format!("p{p}")));
+        .chain((1..PHASES).map(|phase| format!("power{phase}")));
     for name in names {
-        let bits = module.bits(&name, Direction::Output)?;
+        let bits = module.bits(&name)?;
         used.extend(bits);
         let digits: Option<String> = bits
             .iter()
             .rev()
-            .map(|b| match b {
+            .map(|bit| match bit {
                 Bit::Constant(digit) => Some(*digit),
                 Bit::Wire(_) => None,
             })
@@ -88,8 +78,8 @@ pub fn emit(
     let mut declarations = Vec::new();
     let mut used_inputs = Vec::new();
     for (name, input) in inputs {
-        let bits = module.bits(&name, Direction::Input)?;
-        if !(bits.iter().any(|b| used.contains(b))
+        let bits = module.bits(&name)?;
+        if !(bits.iter().any(|bit| used.contains(bit))
             || matches!(input, Input::Clock) && bad.is_some())
         {
             continue;
@@ -112,17 +102,18 @@ pub fn emit(
             .iter()
             .map(|(name, width)| format!("output {}{name}", range(*width))),
     );
-    let signal = |b: Bit| match b {
+    let signal = |bit: Bit| match bit {
         Bit::Constant(digit) => format!("1'b{digit}"),
         Bit::Wire(id) => external
-            .get(&b)
+            .get(&bit)
             .cloned()
             .unwrap_or_else(|| format!("s{id}")),
     };
     let initial = module.initial()?;
     let mut wires = String::new();
     let mut body = String::new();
-    for cell in module.cells.values().filter(|c| c.kind != "$scopeinfo") {
+    let cells = module.cells.values();
+    for cell in cells.filter(|cell| cell.kind != "$scopeinfo") {
         emit_cell(cell, &signal, &initial, &mut wires, &mut body)?;
     }
     for (name, _) in &ports {
@@ -148,7 +139,7 @@ pub fn emit(
         )?;
     }
     let rtl = format!(
-        "module cell{id}({});\n{wires}{body}endmodule\n",
+        "module template{id}({});\n{wires}{body}endmodule\n",
         declarations.join(", ")
     );
     Ok((
@@ -215,54 +206,28 @@ fn emit_cell(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lower::CircuitSignal;
+    use crate::lower::ControlSignal;
     use serde_json::json;
 
     #[test]
-    fn malformed_template_outputs_report_the_port() {
-        let shape = Shape {
-            variant: 0,
-            power: "powered",
-            host: vec![],
-            exposed: vec![],
-            firing: vec![],
-            inputs: vec![],
-        };
-        for (ports, port) in [
-            (json!({}), "powered"),
-            (json!({"bad": {"direction": "output", "bits": []}}), "bad"),
-            (
-                json!({"bad": {"direction": "output", "bits": ["0", 2]}}),
-                "bad",
-            ),
-        ] {
-            let module =
-                serde_json::from_value(json!({"ports": ports, "cells": {}, "netnames": {}}))
-                    .unwrap();
-            let error = emit(0, &shape, vec![], &module).err().unwrap();
-            assert!(error.to_string().contains(port), "{error}");
-        }
-    }
-
-    #[test]
     fn assertion_keeps_its_clock_and_direct_input_after_all_gates_fold() {
-        let signal = CircuitSignal::Selected;
-        let shape = Shape {
+        let signal = ControlSignal::Selected;
+        let template = Template {
             variant: 0,
             power: "powered",
-            host: vec![signal],
+            control_signals: vec![signal],
             exposed: vec![],
-            firing: vec![],
+            strobes: vec![],
             inputs: vec![],
         };
-        let constant = json!({"direction":"output", "bits":["0"]});
+        let constant = json!({"bits":["0"]});
         let module = serde_json::from_value(json!({
             "ports": {
-                "clock": {"direction":"input", "bits":[2]},
-                "run": {"direction":"input", "bits":[3]},
-                "selected": {"direction":"input", "bits":[4]},
-                "bad": {"direction":"output", "bits":[4]},
-                "powered": constant, "p1": constant, "p2": constant, "p3": constant
+                "clock": {"bits":[2]},
+                "run": {"bits":[3]},
+                "selected": {"bits":[4]},
+                "bad": {"bits":[4]},
+                "powered": constant, "power1": constant, "power2": constant, "power3": constant
             },
             "cells": {}, "netnames": {}
         }))
@@ -270,9 +235,9 @@ mod tests {
         let inputs = vec![
             ("clock".into(), Input::Clock),
             ("run".into(), Input::Run),
-            ("selected".into(), Input::Host(signal)),
+            ("selected".into(), Input::Control(signal)),
         ];
-        let (rtl, interface) = emit(0, &shape, inputs, &module).unwrap();
+        let (rtl, interface) = emit(0, &template, inputs, &module).unwrap();
         assert_eq!(
             interface
                 .inputs

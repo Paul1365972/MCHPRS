@@ -1,6 +1,6 @@
 mod names;
 
-pub use names::{FiringPort, NodeModule, Parameter};
+pub use names::{NodeModule, Parameter, Strobe};
 
 use crate::analysis::CircuitAnalysis;
 use mchprs_blocks::blocks::ComparatorMode;
@@ -17,18 +17,18 @@ const TICK_START_PRIORITY: TickPriority = TickPriority::Highest;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, Display)]
 #[strum(serialize_all = "snake_case")]
-pub enum CircuitSignal {
+pub enum ControlSignal {
     Selected,
     TakenInput,
     ShownRead,
 }
 
-impl CircuitSignal {
+impl ControlSignal {
     const INPUT: &'static [Self] = &[Self::Selected, Self::TakenInput];
     const PRESS: &'static [Self] = &[Self::Selected];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Register {
     Powered,
     Strength,
@@ -104,7 +104,7 @@ impl Register {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PriorityRule {
     Fixed(TickPriority),
     ByOutput { off: TickPriority, on: TickPriority },
@@ -129,15 +129,15 @@ impl PriorityRule {
         }
     }
 
-    fn firing_ports(self) -> Vec<(FiringPort, TickPriority)> {
+    fn strobes(self) -> Vec<(Strobe, TickPriority)> {
         match self {
-            PriorityRule::Fixed(priority) => vec![(FiringPort::Firing, priority)],
+            PriorityRule::Fixed(priority) => vec![(Strobe::Firing, priority)],
             PriorityRule::ByOutput { off, on } => {
-                vec![(FiringPort::FiringOff, off), (FiringPort::FiringOn, on)]
+                vec![(Strobe::FiringOff, off), (Strobe::FiringOn, on)]
             }
             PriorityRule::AtStart => Vec::new(),
             PriorityRule::ByPulsing => {
-                vec![(FiringPort::FiringPulse, repeater::PULSE_END_PRIORITY)]
+                vec![(Strobe::FiringPulse, repeater::PULSE_END_PRIORITY)]
             }
         }
     }
@@ -147,8 +147,8 @@ impl PriorityRule {
 pub struct Instance {
     pub module: NodeModule,
     pub parameters: Vec<(Parameter, u32)>,
-    pub circuit_signals: Vec<CircuitSignal>,
-    pub firing_ports: Vec<(FiringPort, TickPriority)>,
+    pub control_signals: Vec<ControlSignal>,
+    pub strobes: Vec<(Strobe, TickPriority)>,
     pub inputs: Vec<(LinkKind, SignalKind)>,
     pub power: Register,
     pub registers: Vec<Register>,
@@ -163,8 +163,8 @@ impl Instance {
         Instance {
             module,
             parameters: Vec::new(),
-            circuit_signals: Vec::new(),
-            firing_ports: Vec::new(),
+            control_signals: Vec::new(),
+            strobes: Vec::new(),
             inputs: Vec::new(),
             power,
             registers: Vec::new(),
@@ -181,20 +181,15 @@ impl Instance {
         self
     }
 
-    fn with_circuit_signals(mut self, circuit_signals: &[CircuitSignal]) -> Instance {
-        self.circuit_signals.extend(circuit_signals);
+    fn with_control_signals(mut self, control_signals: &[ControlSignal]) -> Instance {
+        self.control_signals.extend(control_signals);
         self
     }
 
-    fn with_firing_ports(mut self, firing_ports: &[(FiringPort, TickPriority)]) -> Instance {
-        self.firing_ports.extend(firing_ports);
-        self
-    }
-
-    fn with_timer(self, delay: u32, priority: PriorityRule) -> Instance {
-        self.with_firing_ports(&[(FiringPort::TickStart, TICK_START_PRIORITY)])
-            .with_firing_ports(&priority.firing_ports())
-            .with_register(Register::Countdown { delay, priority })
+    fn with_timer(mut self, delay: u32, priority: PriorityRule) -> Instance {
+        self.strobes.push((Strobe::TickStart, TICK_START_PRIORITY));
+        self.strobes.extend(priority.strobes());
+        self.with_register(Register::Countdown { delay, priority })
     }
 }
 
@@ -226,9 +221,9 @@ fn instance(
         CompileError::Unsupported(format!("node {index} {problem}"))
     };
     let node = circuit.node(id);
-    let fires = [(Parameter::Fires, analysis.firing(id) as u32)];
+    let fires = [(Parameter::Fires, analysis.fires(id) as u32)];
     let binary_input = || {
-        Instance::new(NodeModule::BinaryInput, Powered).with_circuit_signals(CircuitSignal::INPUT)
+        Instance::new(NodeModule::BinaryInput, Powered).with_control_signals(ControlSignal::INPUT)
     };
     let can_lock = circuit
         .inputs(id)
@@ -244,13 +239,13 @@ fn instance(
         NodeKind::Repeater { .. } | NodeKind::Torch if node.is_input() => binary_input(),
         NodeKind::Comparator { .. } if node.is_input() => {
             Instance::new(NodeModule::StrengthInput, Strength)
-                .with_circuit_signals(CircuitSignal::INPUT)
+                .with_control_signals(ControlSignal::INPUT)
         }
         NodeKind::Button { press_ticks } => Instance::new(NodeModule::Button, Powered)
-            .with_circuit_signals(CircuitSignal::PRESS)
+            .with_control_signals(ControlSignal::PRESS)
             .with_timer(press_ticks.into(), Fixed(attached::BUTTON_PRIORITY)),
         NodeKind::PressurePlate => Instance::new(NodeModule::Plate, Powered)
-            .with_circuit_signals(CircuitSignal::INPUT)
+            .with_control_signals(ControlSignal::INPUT)
             .with_register(Touched)
             .with_timer(plate::PRESS_TICKS, Fixed(plate::RECHECK_PRIORITY)),
         NodeKind::Torch => Instance::new(NodeModule::Torch, Powered)
@@ -309,7 +304,7 @@ fn instance(
         NodeKind::Wire => Instance::new(NodeModule::RedstoneWire, Strength),
         NodeKind::NoteBlock { .. } => Instance::new(NodeModule::NoteBlock, Powered)
             .with_register(Played)
-            .with_circuit_signals(&[CircuitSignal::ShownRead]),
+            .with_control_signals(&[ControlSignal::ShownRead]),
     };
     let pending = node.pending_tick.map(|queued| queued.tick);
     for register in instance.all_registers() {

@@ -3,7 +3,7 @@ use super::{Platform, Site};
 use crate::build_files::{source, Build, SourceFile};
 use crate::process;
 use crate::progress::Progress;
-use anyhow::anyhow;
+use anyhow::Context;
 use mchprs_simulation::backend::CompileError;
 use std::num::NonZeroU32;
 
@@ -12,11 +12,11 @@ const INFO: &str = "design.info";
 // v++ maps kernel clock 0, which is ap_clk, to this name.
 const KERNEL_CLOCK: &str = "DATA_CLK";
 
-const PACKAGE_SCRIPT: SourceFile = source!("targets/xrt/package.tcl");
-const KERNEL_DESCRIPTION: SourceFile = source!("targets/xrt/kernel.xml");
-const LINK_CONFIGURATION: SourceFile = source!("targets/xrt/link.cfg");
+const PACKAGE_SCRIPT: SourceFile = source!("targets/xrt", "package.tcl");
+const KERNEL_DESCRIPTION: SourceFile = source!("targets/xrt", "kernel.xml");
+const LINK_CONFIGURATION: SourceFile = source!("targets/xrt", "link.cfg");
 
-pub const SCRIPTS: [SourceFile; 3] = [PACKAGE_SCRIPT, KERNEL_DESCRIPTION, LINK_CONFIGURATION];
+const SCRIPTS: [SourceFile; 3] = [PACKAGE_SCRIPT, KERNEL_DESCRIPTION, LINK_CONFIGURATION];
 
 pub fn probe(finished_build: &str) -> String {
     format!("cat {finished_build}/{INFO}")
@@ -44,24 +44,23 @@ pub fn build(
     let host = &site.build_host;
     let log = |name: &str| build.directory().join(format!("{name}.log"));
     let enter = format!("cd {finished_build}");
-    let sources = build.files();
+    let sources = build.sources();
 
     progress.start("Packaging kernel")?;
     let make_directory = format!("mkdir -p {finished_build}");
     site.run(host, &[make_directory], &log("directory"), progress)?;
-    let files: Vec<&str> = sources
-        .iter()
-        .copied()
-        .chain(SCRIPTS.map(|script| script.path))
-        .collect();
+    let mut files = sources.clone();
+    for script in SCRIPTS {
+        script.write(build.directory())?;
+        files.push(script.name);
+    }
     let mut upload = host.copy(build.directory(), &files, &site.path(finished_build));
     process::run(&mut upload, &log("upload"), None, progress)?;
-    let source_names: Vec<&str> = sources.iter().copied().map(file_name).collect();
     let package = format!(
         "vivado -mode batch -nojournal -nolog -source {} -tclargs {} {}",
-        file_name(PACKAGE_SCRIPT.path),
+        PACKAGE_SCRIPT.name,
         platform.part,
-        source_names.join(" ")
+        sources.join(" ")
     );
     site.run(host, &[enter.clone(), package], &log("package"), progress)?;
 
@@ -73,7 +72,7 @@ pub fn build(
         "v++ --link --target hw --platform {}{kernel_frequency} --config {} --remote_ip_cache {} \
          --temp_dir _x --report_dir reports --log_dir logs --output {XCLBIN} kernel.xo",
         platform.name,
-        file_name(LINK_CONFIGURATION.path),
+        LINK_CONFIGURATION.name,
         quoted(&site.path("ip_cache")),
     );
     let describe = format!(
@@ -81,13 +80,7 @@ pub fn build(
     );
     let link_log = log("link");
     let info = site.run(host, &[enter, link, describe], &link_log, progress)?;
-    clock_hertz(&info).ok_or_else(|| {
-        let log = link_log.display();
-        CompileError::Failed(anyhow!("{log} does not name the clock {KERNEL_CLOCK}"))
-    })
-}
-
-// A copy puts every file directly into the directory of the build.
-fn file_name(path: &str) -> &str {
-    path.rsplit_once('/').map_or(path, |(_, name)| name)
+    let log = link_log.display();
+    let hertz = clock_hertz(&info);
+    Ok(hertz.with_context(|| format!("{log} does not name the clock {KERNEL_CLOCK}"))?)
 }

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 pub struct CircuitAnalysis {
     strengths: Vec<SSSet>,
     pulse_free: Vec<bool>,
-    firing: Vec<Firing>,
+    fires: Vec<Fires>,
 }
 
 impl CircuitAnalysis {
@@ -56,11 +56,11 @@ impl CircuitAnalysis {
                 break;
             }
         }
-        let firing = |id: NodeId| firing(circuit, &graph, id, &tick_priorities);
+        let fires = |id: NodeId| fires(circuit, &graph, id, &tick_priorities);
         CircuitAnalysis {
             strengths: graph.node_indices().map(|node| sets.of(node)).collect(),
             pulse_free,
-            firing: circuit.ids().map(firing).collect(),
+            fires: circuit.ids().map(fires).collect(),
         }
     }
 
@@ -72,29 +72,17 @@ impl CircuitAnalysis {
         self.pulse_free[repeater.index()]
     }
 
-    pub fn firing(&self, node: NodeId) -> Firing {
-        self.firing[node.index()]
+    pub fn fires(&self, node: NodeId) -> Fires {
+        self.fires[node.index()]
     }
 }
 
+// rtl/pkg.sv names these numbers FIRES_*.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Firing {
+pub enum Fires {
     OnExpiry = 0,
     InPriority = 1,
     OnTickStartMismatch = 2,
-}
-
-impl Firing {
-    pub fn package_definitions() -> String {
-        format!(
-            "    localparam int FIRES_ON_EXPIRY = {};\n    \
-             localparam int FIRES_IN_PRIORITY = {};\n    \
-             localparam int FIRES_ON_TICK_START_MISMATCH = {};\n",
-            Self::OnExpiry as u32,
-            Self::InPriority as u32,
-            Self::OnTickStartMismatch as u32,
-        )
-    }
 }
 
 fn is_pulse_free(
@@ -108,22 +96,22 @@ fn is_pulse_free(
         && starts_as_scheduled(graph, id)
 }
 
-fn firing(
+fn fires(
     circuit: &Circuit,
     graph: &Graph,
     id: NodeId,
     tick_priorities: &[Vec<TickPriority>],
-) -> Firing {
+) -> Fires {
     let node = circuit.node(id);
     let own = match node.kind {
-        _ if node.is_input() => return Firing::OnExpiry,
+        _ if node.is_input() => return Fires::OnExpiry,
         NodeKind::Torch => torch::PRIORITY,
         NodeKind::Comparator { prioritized, .. } => comparator::tick_priority(prioritized),
         NodeKind::Repeater {
             delay: 1,
             prioritized: false,
-        } => return repeater_firing(circuit, graph, id, tick_priorities),
-        _ => return Firing::OnExpiry,
+        } => return repeater_fires(circuit, graph, id, tick_priorities),
+        _ => return Fires::OnExpiry,
     };
     let mut sources: Vec<NodeId> = circuit.inputs(id).iter().map(|link| link.source).collect();
     sources.sort();
@@ -142,22 +130,22 @@ fn firing(
     let changes_in_or_after_priority = all_changes.iter().all(|&change| own <= change);
     let changes_before_priority = all_changes.iter().all(|&change| change < own);
     if source_is_input {
-        Firing::OnExpiry
+        Fires::OnExpiry
     } else if changes_in_or_after_priority {
-        Firing::InPriority
+        Fires::InPriority
     } else if changes_before_priority && change_at_once && starts_as_scheduled(graph, id) {
-        Firing::OnTickStartMismatch
+        Fires::OnTickStartMismatch
     } else {
-        Firing::OnExpiry
+        Fires::OnExpiry
     }
 }
 
-fn repeater_firing(
+fn repeater_fires(
     circuit: &Circuit,
     graph: &Graph,
     id: NodeId,
     tick_priorities: &[Vec<TickPriority>],
-) -> Firing {
+) -> Fires {
     let [off, on] = [false, true].map(|powered| repeater::tick_priority(false, powered));
     let (first, last) = (off.min(on), off.max(on));
     let changes = |kind: LinkKind| source_changes(circuit, id, kind, tick_priorities);
@@ -173,8 +161,8 @@ fn repeater_firing(
         && lock_stays
         && starts_as_scheduled(graph, id);
     match fires_on_mismatch {
-        true => Firing::OnTickStartMismatch,
-        false => Firing::OnExpiry,
+        true => Fires::OnTickStartMismatch,
+        false => Fires::OnExpiry,
     }
 }
 

@@ -19,12 +19,12 @@ module bytes #(
     logic [63:0] rx_shift = 0;
     logic [2:0] rx_count = 0;
     logic [IDLE_BITS-1:0] idle_clocks = 0;
-    logic [31:0] tx_buf = 0;
+    logic [31:0] tx_shift = 0;
     logic [2:0] tx_left = 0;
 
     assign reply_ready = tx_left == 0;
     assign tx_valid = tx_left != 0;
-    assign tx_data = tx_buf[7:0];
+    assign tx_data = tx_shift[7:0];
 
     always_ff @(posedge clock) begin
         if (request_valid && request_ready) request_valid <= 0;
@@ -51,10 +51,10 @@ module bytes #(
         end
 
         if (reply_valid && reply_ready) begin
-            tx_buf <= reply;
+            tx_shift <= reply;
             tx_left <= 3'd4;
         end else if (tx_valid && tx_ready) begin
-            tx_buf <= {8'd0, tx_buf[31:8]};
+            tx_shift <= {8'd0, tx_shift[31:8]};
             tx_left <= tx_left - 1'b1;
         end
     end

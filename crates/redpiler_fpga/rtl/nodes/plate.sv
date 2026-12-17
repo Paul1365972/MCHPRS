@@ -9,7 +9,7 @@ module plate #(
     input logic tick_start,
     input logic firing,
     input logic selected,
-    input circuit_pkg::input_t taken_input,
+    input pkg::input_t taken_input,
     output logic powered = POWERED,
     output logic touched = TOUCHED,
     output logic [DELAY-1:0] countdown
@@ -26,7 +26,7 @@ module plate #(
     always_comb begin
         touched_next = touched;
         if (was_selected)
-            touched_next = taken_input.kind == circuit_pkg::INPUT_TOGGLE ? !touched : taken_input.value[0];
+            touched_next = taken_input.kind == pkg::INPUT_TOGGLE ? !touched : taken_input.value[0];
     end
 
     assign pressed = was_selected && touched_next;

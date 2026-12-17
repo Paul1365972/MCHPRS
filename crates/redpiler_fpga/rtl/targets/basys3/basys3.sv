@@ -23,7 +23,7 @@ module basys3 (
 
     logic request_valid;
     logic [63:0] request;
-    circuit_pkg::request_t request_fields;
+    pkg::request_t request_fields;
     logic request_ready;
     logic reply_valid;
     logic [31:0] reply;
@@ -38,8 +38,8 @@ module basys3 (
     logic [31:0] circuit_reply;
     logic [15:0] replied_ticks;
 
-    assign request_fields = circuit_pkg::request_t'(request);
-    assign for_pll = request_fields.opcode == circuit_pkg::OP_TARGET;
+    assign request_fields = pkg::request_t'(request);
+    assign for_pll = request_fields.opcode == pkg::OP_TARGET;
     assign request_ready = for_pll
         ? pll_request_ready
         : (!circuit_clock_enable || circuit_request_ready);

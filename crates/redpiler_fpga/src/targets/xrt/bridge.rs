@@ -3,19 +3,18 @@ use crate::build_files::SourceFile;
 use crate::link::ProcessLink;
 use crate::process;
 use crate::progress::Progress;
-use anyhow::Context;
 use mchprs_simulation::backend::CompileError;
 use sha2::{Digest, Sha256};
+use std::io;
 use std::path::Path;
-use std::{fs, io};
 
 const SOURCE: SourceFile = SourceFile {
-    path: "bridge.cpp",
+    name: "bridge.cpp",
     text: include_str!("bridge.cpp"),
 };
 // XRT keeps a loaded xclbin unless told otherwise, and with it the state of the circuit.
 const RUNTIME_CONFIGURATION: SourceFile = SourceFile {
-    path: "xrt.ini",
+    name: "xrt.ini",
     text: "[Runtime]\nforce_program_xclbin = true\n",
 };
 const IS_BUILT: &str = "the bridge is built";
@@ -37,20 +36,18 @@ pub fn is_built(probed: &str) -> bool {
 pub fn build(site: &Site, directory: &Path, progress: &Progress) -> Result<(), CompileError> {
     let files = [SOURCE, RUNTIME_CONFIGURATION];
     for file in files {
-        fs::write(directory.join(file.path), file.text)
-            .context("could not write the bridge source")
-            .map_err(CompileError::Failed)?;
+        file.write(directory)?;
     }
     let host = &site.board_host;
     let log = |name: &str| directory.join(format!("{name}.log"));
 
-    let mut upload = host.copy(directory, &files.map(|file| file.path), &site.directory);
+    let mut upload = host.copy(directory, &files.map(|file| file.name), &site.directory);
     process::run(&mut upload, &log("bridge-upload"), None, progress)?;
     let executable = executable();
     let compile = format!(
         "g++ -O2 -std=c++17 {} -I\"$XILINX_XRT/include\" -L\"$XILINX_XRT/lib\" \
          -Wl,-rpath,\"$XILINX_XRT/lib\" -lxrt_coreutil -pthread -o {executable}.new",
-        SOURCE.path
+        SOURCE.name
     );
     let install = format!("mv {executable}.new {executable}");
     site.run(host, &[compile, install], &log("bridge"), progress)?;

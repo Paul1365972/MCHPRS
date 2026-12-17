@@ -26,7 +26,7 @@ module pll #(
     } step_t;
 
     step_t step = IDLE;
-    logic [1:0] reg_idx = 0;
+    logic [1:0] register_idx = 0;
     board_pkg::pll_payload_t payload = '0;
     logic reset = 1;
     logic den = 0;
@@ -39,27 +39,27 @@ module pll #(
     logic feedback;
     (* ASYNC_REG = "TRUE" *) logic [1:0] locked_sync = 0;
 
-    logic [6:0] cur_addr;
-    logic [15:0] cur_kept;
-    logic [15:0] cur_val;
+    logic [6:0] address;
+    logic [15:0] kept;
+    logic [15:0] value;
 
     // XAPP888 v1.8 Table 15: CLKOUT0 (0x08, 0x09) and DIVCLK (0x16) DRP registers and reserved masks.
     always_comb begin
-        unique case (reg_idx)
+        unique case (register_idx)
             2'd0: begin
-                cur_addr = 7'h08;
-                cur_kept = 16'h1000;
-                cur_val = {4'd0, payload.output_times};
+                address = 7'h08;
+                kept = 16'h1000;
+                value = {4'd0, payload.output_times};
             end
             2'd1: begin
-                cur_addr = 7'h09;
-                cur_kept = 16'hfc00;
-                cur_val = {8'd0, payload.output_flags, 6'd0};
+                address = 7'h09;
+                kept = 16'hfc00;
+                value = {8'd0, payload.output_flags, 6'd0};
             end
             default: begin
-                cur_addr = 7'h16;
-                cur_kept = 16'hc000;
-                cur_val = {2'd0, payload.input_flags, payload.input_times};
+                address = 7'h16;
+                kept = 16'hc000;
+                value = {2'd0, payload.input_flags, payload.input_times};
             end
         endcase
     end
@@ -89,31 +89,31 @@ module pll #(
             IDLE: if (request_valid) begin
                 if (reset) begin
                     payload <= request_payload;
-                    reg_idx <= 0;
+                    register_idx <= 0;
                     step <= READ_REQ;
                 end else begin
                     step <= WAIT_LOCK;
                 end
             end
             READ_REQ: begin
-                daddr <= cur_addr;
+                daddr <= address;
                 dwe <= 0;
                 den <= 1;
                 step <= READ_WAIT;
             end
             READ_WAIT: if (drdy) begin
-                di <= (do_data & cur_kept) | cur_val;
-                daddr <= cur_addr;
+                di <= (do_data & kept) | value;
+                daddr <= address;
                 dwe <= 1;
                 den <= 1;
                 step <= WRITE_WAIT;
             end
             WRITE_WAIT: if (drdy) begin
-                if (reg_idx == 2'd2) begin
+                if (register_idx == 2'd2) begin
                     reset <= 0;
                     step <= WAIT_LOCK;
                 end else begin
-                    reg_idx <= reg_idx + 1'b1;
+                    register_idx <= register_idx + 1'b1;
                     step <= READ_REQ;
                 end
             end

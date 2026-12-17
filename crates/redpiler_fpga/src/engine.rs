@@ -1,3 +1,4 @@
+use crate::design::Design;
 use crate::layout::{ShownState, StateLayout};
 use crate::link::Link;
 use crate::protocol::{Contents, Header, Mode, Request, HEADER_WORDS};
@@ -42,14 +43,14 @@ impl FpgaEngine {
         session: Session,
         keep_alive: Option<TempDir>,
         circuit: &Circuit,
-        layout: StateLayout,
+        design: Design,
     ) -> Result<FpgaEngine, SimulationError> {
         let initial = circuit.initial();
         let mut engine = FpgaEngine {
             link: session.link,
             _keep_alive: keep_alive,
-            build_id: session.build_id,
-            layout,
+            build_id: design.build_id,
+            layout: design.layout,
             input_kinds: circuit.input_kinds(),
             observed: circuit
                 .ids()
@@ -109,30 +110,6 @@ impl FpgaEngine {
 
     pub fn set_mode(&mut self, mode: Mode) -> Result<(), SimulationError> {
         self.exchange(Request::Run(mode))
-    }
-
-    pub fn apply_input_and_record_shown(
-        &mut self,
-        node: NodeId,
-        input: Input,
-    ) -> Result<(), ApplyInputError> {
-        self.apply_input_reading(node, input, Contents::Shown)?;
-        Ok(self.record_shown()?)
-    }
-
-    fn apply_input_reading(
-        &mut self,
-        node: NodeId,
-        input: Input,
-        contents: Contents,
-    ) -> Result<(), ApplyInputError> {
-        self.input_kinds.accept(node, input)?;
-        let node = node.index() as u32;
-        Ok(self.exchange(Request::ApplyInput {
-            node,
-            input,
-            contents,
-        })?)
     }
 
     fn exchange(&mut self, request: Request) -> anyhow::Result<()> {
@@ -259,7 +236,10 @@ impl Simulation<NodeId> for FpgaEngine {
     }
 
     fn apply_input(&mut self, node: NodeId, input: Input) -> Result<(), ApplyInputError> {
-        self.apply_input_reading(node, input, Contents::None)
+        self.input_kinds.accept(node, input)?;
+        let node = node.index() as u32;
+        self.exchange(Request::ApplyInput { node, input })?;
+        Ok(self.record_shown()?)
     }
 
     fn watch(&mut self, _: Watch<NodeId>) -> Result<(), SimulationError> {

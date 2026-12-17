@@ -55,12 +55,17 @@ A build takes far longer than for the Basys 3: more than an hour for a CPU of fi
 ### Cache
 
 A finished build is kept under its build ID, so compiling the same circuit for the same board again goes straight to programming it.
-The build ID is a hash of the nodes and their connections, the layout of the state, the RTL, the constraints or kernel scripts of the target, and the source of the code that composes the tick.
-It does not cover the tools or the options the backend passes them, so delete the builds after changing those.
+The build ID is a hash of the circuit as the backend lowers it: the nodes with their modules and parameters, their connections and the layout of the state.
+A revision number of the backend goes into it too.
+It does not cover the RTL, the constraints and scripts of a target, the tools, or the options the backend passes them, so a change to those keeps the finished builds in use.
+To build again anyway, delete the directory of the build, or set `MCHPRS_FPGA_CACHE` or `MCHPRS_XRT_DIRECTORY` to another directory.
+
+The revision number is `BUILD_REVISION` in [`design.rs`](../../crates/redpiler_fpga/src/design.rs).
+Raise it with a change that builds made before it do not work with: to the requests of the host, to what a node module or the sequencer does, or to how the tick is composed.
 
 | Target | Builds are in |
 | --- | --- |
-| Basys 3 | `basys3/<part>/<build ID>` of `MCHPRS_FPGA_CACHE`, which defaults to `mchprs-fpga` in `$XDG_CACHE_HOME`, `%LOCALAPPDATA%` or `~/.cache` |
+| Basys 3 | `basys3/<part>/<build ID>` of `MCHPRS_FPGA_CACHE`, which defaults to `mchprs-fpga` in `$XDG_CACHE_HOME` or `~/.cache` |
 | Alveo | `<platform>/<build ID>` of `MCHPRS_XRT_DIRECTORY`, next to the files Vivado built them from; `--clock-mhz` appends `-<MHz>mhz` |
 
 ## Scheduling Semantics
@@ -72,8 +77,8 @@ The same as [`phase`](Phase.md#scheduling-semantics): after every redstone tick 
 A redstone tick takes one clock cycle, at the fastest clock the routed circuit allows.
 The nodes are written to run one tick priority per clock cycle.
 Yosys exposes the current and next values of each flip-flop once per node module and parameter set.
-The build chains these transitions in priority order, optimizes a whole tick for each distinct node shape, and connects an instance of that template for each node.
-A node's *shape* is its module with its parameters, its exposed registers, its firing ports and the encodings of its inputs. Nodes of one shape share a template.
+The build chains these transitions in priority order, optimizes a whole tick for each distinct *template*, and connects an instance of it for each node.
+A template is a node module with its parameters, the registers it exposes, the control signals and priority strobes it takes, and the encodings of its inputs. Nodes that agree in all of these share one.
 A prioritized repeater with a delay of 1 is *pulse-free* if the compiler proves that it never has to end a pulse on its own. Its tick then copies its rear input, unless it is locked.
 The board runs its ticks by itself: at a rate, without a limit, or for a number of ticks.
 At a rate, a tick whose time comes while the board is busy starts late, and the board does not catch up.

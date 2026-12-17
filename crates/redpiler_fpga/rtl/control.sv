@@ -9,12 +9,12 @@ module control (
     output logic [15:0] replied_ticks = 0,
 
     output logic hold = 0,
-    output circuit_pkg::request_t held_request = '0,
+    output pkg::request_t held_request = '0,
     input logic acknowledge,
     input logic [63:0] ticks,
     input logic [circuit_pkg::STATE_BITS-1:0] state
 );
-    localparam int REPLY_WORDS = circuit_pkg::HEADER_WORDS + circuit_pkg::STATE_WORDS;
+    localparam int REPLY_WORDS = pkg::HEADER_WORDS + circuit_pkg::STATE_WORDS;
     localparam int WORD_INDEX_BITS = $clog2(REPLY_WORDS);
     localparam int READBACK_CLOCKS = 2;
 
@@ -43,12 +43,12 @@ module control (
 
     always_comb begin
         unique case (held_request.contents)
-            circuit_pkg::CONTENTS_SHOWN:
-                last_word_idx = WORD_INDEX_BITS'(circuit_pkg::HEADER_WORDS + circuit_pkg::SHOWN_WORDS - 1);
-            circuit_pkg::CONTENTS_ALL:
-                last_word_idx = WORD_INDEX_BITS'(circuit_pkg::HEADER_WORDS + circuit_pkg::STATE_WORDS - 1);
+            pkg::CONTENTS_SHOWN:
+                last_word_idx = WORD_INDEX_BITS'(pkg::HEADER_WORDS + circuit_pkg::SHOWN_WORDS - 1);
+            pkg::CONTENTS_ALL:
+                last_word_idx = WORD_INDEX_BITS'(pkg::HEADER_WORDS + circuit_pkg::STATE_WORDS - 1);
             default:
-                last_word_idx = WORD_INDEX_BITS'(circuit_pkg::HEADER_WORDS - 1);
+                last_word_idx = WORD_INDEX_BITS'(pkg::HEADER_WORDS - 1);
         endcase
     end
 
@@ -66,7 +66,7 @@ module control (
 
         unique case (step)
             IDLE: if (request_valid) begin
-                held_request <= circuit_pkg::request_t'(request);
+                held_request <= pkg::request_t'(request);
                 word_idx <= 0;
                 step <= HOLDING;
             end
@@ -83,10 +83,10 @@ module control (
     end
 
 `ifndef SYNTHESIS
-    wire circuit_pkg::request_t incoming_request = circuit_pkg::request_t'(request);
+    wire pkg::request_t incoming_request = pkg::request_t'(request);
     always_ff @(posedge clock) begin
         assert (!(request_valid && request_ready
-            && incoming_request.opcode == circuit_pkg::OP_TARGET));
+            && incoming_request.opcode == pkg::OP_TARGET));
     end
 `endif
 endmodule
