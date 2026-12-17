@@ -4,8 +4,7 @@
 //! keeps its output, even where that disagrees with its inputs.
 
 use crate::behavior::{AcceptedInput, InputStrengths, Outcome, Pending};
-use crate::graph::{Graph, LinkKind, Node, NodeIdx, NodeKind};
-use crate::wiring::{IncomingLink, Wiring};
+use crate::graph::{Direction, Graph, LinkKind, Node, NodeIdx, NodeKind};
 use itertools::{iproduct, Itertools};
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redstone::input::Input;
@@ -57,7 +56,7 @@ impl SSSet {
         SSSet((self.0 >> distance) | (self.min() < distance) as u16)
     }
 
-    fn strengths(self) -> impl Iterator<Item = SignalStrength> {
+    pub fn strengths(self) -> impl Iterator<Item = SignalStrength> {
         SignalStrength::all().filter(move |power| self.contains(power.get()))
     }
 
@@ -74,11 +73,7 @@ pub struct SSSets(Vec<Option<SSSet>>);
 
 impl SSSets {
     pub fn of(&self, node_idx: NodeIdx) -> SSSet {
-        self.at(node_idx.index())
-    }
-
-    pub fn at(&self, index: usize) -> SSSet {
-        self.0[index].expect("every node of the analyzed wiring has a set")
+        self.0[node_idx.index()].expect("every node of the analyzed graph has a set")
     }
 
     pub fn inputs(&self, graph: &Graph, node_idx: NodeIdx) -> InputSets {
@@ -106,44 +101,43 @@ impl InputSets {
     }
 }
 
-pub fn ss_sets<W: Wiring>(wiring: &W) -> SSSets {
-    let nodes: Vec<W::Id> = wiring.ids().collect();
-    let mut sets = vec![None; wiring.index_bound()];
-    let mut dirty = vec![true; wiring.index_bound()];
-    for &id in &nodes {
-        let node = wiring.node(id);
+pub fn ss_sets(graph: &Graph) -> SSSets {
+    let nodes: Vec<NodeIdx> = graph.node_indices().collect();
+    let mut sets = vec![None; graph.node_bound()];
+    let mut dirty = vec![true; graph.node_bound()];
+    for &node_idx in &nodes {
+        let node = &graph[node_idx];
         let initial = match node.is_input() {
             true => input_strengths(node),
             false => SSSet::singleton(node.state.power.get()),
         };
-        sets[W::index(id)] = Some(initial);
+        sets[node_idx.index()] = Some(initial);
     }
 
     let mut changed = true;
     while changed {
         changed = false;
-        for &id in &nodes {
-            let index = W::index(id);
-            if !dirty[index] {
+        for &node_idx in &nodes {
+            if !dirty[node_idx.index()] {
                 continue;
             }
-            dirty[index] = false;
+            dirty[node_idx.index()] = false;
 
-            let inputs = collect_inputs(wiring, &sets, id);
-            let node = wiring.node(id);
+            let inputs = collect_inputs(graph, &sets, node_idx);
+            let node = &graph[node_idx];
             if inputs.never_update(node) {
                 continue;
             }
-            let old = sets[index].unwrap();
+            let old = sets[node_idx.index()].unwrap();
             let new = old.union(evaluate(node, &inputs));
             if new == old {
                 continue;
             }
-            sets[index] = Some(new);
+            sets[node_idx.index()] = Some(new);
             changed = true;
 
-            for target in wiring.targets_of(id) {
-                dirty[W::index(target)] = true;
+            for neighbor in graph.neighbors(node_idx, Direction::Outgoing) {
+                dirty[neighbor.index()] = true;
             }
         }
     }
@@ -151,21 +145,17 @@ pub fn ss_sets<W: Wiring>(wiring: &W) -> SSSets {
     SSSets(sets)
 }
 
-fn collect_inputs<W: Wiring>(wiring: &W, sets: &[Option<SSSet>], id: W::Id) -> InputSets {
+fn collect_inputs(graph: &Graph, sets: &[Option<SSSet>], node_idx: NodeIdx) -> InputSets {
     let mut inputs = InputSets {
         default: SSSet::ZERO,
         side: SSSet::ZERO,
         each_link_fixed: true,
     };
-    for IncomingLink {
-        source,
-        kind,
-        weight,
-    } in wiring.links_into(id)
-    {
-        let carried = sets[W::index(source)].unwrap().decay(weight);
+    for edge in graph.edges(node_idx, Direction::Incoming) {
+        let link = edge.weight();
+        let carried = sets[edge.source().index()].unwrap().decay(link.weight);
         inputs.each_link_fixed &= carried.is_single();
-        match kind {
+        match link.kind {
             LinkKind::Default => inputs.default = inputs.default.combine(carried),
             LinkKind::Side => inputs.side = inputs.side.combine(carried),
         }

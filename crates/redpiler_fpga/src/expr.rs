@@ -1,4 +1,4 @@
-use crate::analysis::{strengths_of, CircuitAnalysis};
+use crate::analysis::CircuitAnalysis;
 use crate::lower::{Instance, Register};
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::analysis::ss_sets::SSSet;
@@ -98,7 +98,8 @@ impl<'a> Expressions<'a> {
     pub fn strength(&self, node: NodeId, kind: LinkKind) -> Expr {
         let links: Vec<_> = self.links(node, kind).collect();
         let carried: Vec<SSSet> = links.iter().map(|link| self.carried_set(link)).collect();
-        let strengths = strengths_of(carried.iter().copied().fold(SSSet::ZERO, SSSet::combine));
+        let combined = carried.iter().copied().fold(SSSet::ZERO, SSSet::combine);
+        let strengths: Vec<SignalStrength> = combined.strengths().collect();
         let changing: Vec<SSSet> = carried.into_iter().filter(|set| !set.is_single()).collect();
         let levels: usize = changing.iter().map(|&set| nonzero_strengths(set)).sum();
         // Built from its thresholds, a maximum is smaller and faster than a tree of 4-bit maxima
@@ -223,8 +224,7 @@ impl<'a> Expressions<'a> {
 }
 
 fn nonzero_strengths(set: SSSet) -> usize {
-    strengths_of(set)
-        .iter()
+    set.strengths()
         .filter(|strength| !strength.is_zero())
         .count()
 }

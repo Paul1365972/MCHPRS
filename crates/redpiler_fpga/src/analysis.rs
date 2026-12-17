@@ -1,8 +1,7 @@
-use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redpiler::analysis::ss_sets::{ss_sets, SSSet};
 use mchprs_redpiler::behavior::Pending;
 use mchprs_redpiler::circuit::{inputs_in, Circuit, NodeId};
-use mchprs_redpiler::graph::{LinkKind, NodeKind};
+use mchprs_redpiler::graph::{Graph, LinkKind, NodeIdx, NodeKind};
 use mchprs_redstone::tick_queue::TickPriority;
 use mchprs_redstone::{comparator, repeater, torch};
 use std::collections::HashMap;
@@ -16,7 +15,8 @@ pub struct CircuitAnalysis {
 
 impl CircuitAnalysis {
     pub fn of(circuit: &Circuit) -> CircuitAnalysis {
-        let sets = ss_sets(circuit);
+        let graph = circuit.graph();
+        let sets = ss_sets(&graph);
         let mut priorities_by_kind: HashMap<NodeKind, Vec<TickPriority>> = HashMap::new();
         let tick_priorities = circuit.ids().map(|id| {
             let node = circuit.node(id);
@@ -45,7 +45,7 @@ impl CircuitAnalysis {
         loop {
             let (proven, rest): (Vec<NodeId>, Vec<NodeId>) = unproven
                 .into_iter()
-                .partition(|&id| is_pulse_free(circuit, id, &tick_priorities));
+                .partition(|&id| is_pulse_free(circuit, &graph, id, &tick_priorities));
             for &id in &proven {
                 pulse_free[id.index()] = true;
                 let pulse_end = repeater::PULSE_END_PRIORITY;
@@ -56,9 +56,9 @@ impl CircuitAnalysis {
                 break;
             }
         }
-        let firing = |id: NodeId| firing(circuit, id, &tick_priorities);
+        let firing = |id: NodeId| firing(circuit, &graph, id, &tick_priorities);
         CircuitAnalysis {
-            strengths: circuit.ids().map(|id| sets.at(id.index())).collect(),
+            strengths: graph.node_indices().map(|node| sets.of(node)).collect(),
             pulse_free,
             firing: circuit.ids().map(firing).collect(),
         }
@@ -97,19 +97,23 @@ impl Firing {
     }
 }
 
-pub(crate) fn strengths_of(set: SSSet) -> Vec<SignalStrength> {
-    SignalStrength::all()
-        .filter(|strength| set.contains(strength.get()))
-        .collect()
-}
-
-fn is_pulse_free(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) -> bool {
+fn is_pulse_free(
+    circuit: &Circuit,
+    graph: &Graph,
+    id: NodeId,
+    tick_priorities: &[Vec<TickPriority>],
+) -> bool {
     !rear_is_input(circuit, id)
         && no_rear_change_after_side(circuit, id, tick_priorities)
-        && starts_as_scheduled(circuit, id)
+        && starts_as_scheduled(graph, id)
 }
 
-fn firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) -> Firing {
+fn firing(
+    circuit: &Circuit,
+    graph: &Graph,
+    id: NodeId,
+    tick_priorities: &[Vec<TickPriority>],
+) -> Firing {
     let node = circuit.node(id);
     let own = match node.kind {
         _ if node.is_input() => return Firing::OnExpiry,
@@ -118,7 +122,7 @@ fn firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) 
         NodeKind::Repeater {
             delay: 1,
             prioritized: false,
-        } => return repeater_firing(circuit, id, tick_priorities),
+        } => return repeater_firing(circuit, graph, id, tick_priorities),
         _ => return Firing::OnExpiry,
     };
     let mut sources: Vec<NodeId> = circuit.inputs(id).iter().map(|link| link.source).collect();
@@ -141,14 +145,19 @@ fn firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) 
         Firing::OnExpiry
     } else if changes_in_or_after_priority {
         Firing::InPriority
-    } else if changes_before_priority && change_at_once && starts_as_scheduled(circuit, id) {
+    } else if changes_before_priority && change_at_once && starts_as_scheduled(graph, id) {
         Firing::OnTickStartMismatch
     } else {
         Firing::OnExpiry
     }
 }
 
-fn repeater_firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPriority>]) -> Firing {
+fn repeater_firing(
+    circuit: &Circuit,
+    graph: &Graph,
+    id: NodeId,
+    tick_priorities: &[Vec<TickPriority>],
+) -> Firing {
     let [off, on] = [false, true].map(|powered| repeater::tick_priority(false, powered));
     let (first, last) = (off.min(on), off.max(on));
     let changes = |kind: LinkKind| source_changes(circuit, id, kind, tick_priorities);
@@ -162,7 +171,7 @@ fn repeater_firing(circuit: &Circuit, id: NodeId, tick_priorities: &[Vec<TickPri
         && no_rear_change_after_side(circuit, id, tick_priorities)
         && rear_stays
         && lock_stays
-        && starts_as_scheduled(circuit, id);
+        && starts_as_scheduled(graph, id);
     match fires_on_mismatch {
         true => Firing::OnTickStartMismatch,
         false => Firing::OnExpiry,
@@ -197,12 +206,13 @@ fn sources(circuit: &Circuit, id: NodeId, kind: LinkKind) -> impl Iterator<Item 
     links.map(|link| link.source)
 }
 
-fn starts_as_scheduled(circuit: &Circuit, id: NodeId) -> bool {
-    let node = circuit.node(id);
+fn starts_as_scheduled(graph: &Graph, id: NodeId) -> bool {
+    let index = NodeIdx::new(id.index());
+    let node = &graph[index];
     let Some(pending) = node.pending_tick else {
         return true;
     };
-    let inputs = inputs_in(circuit, id);
+    let inputs = inputs_in(graph, index);
     let scheduled = node.kind.update(node.state, inputs, Pending::None).schedule;
     scheduled == Some(pending.tick)
 }

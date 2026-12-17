@@ -1,7 +1,6 @@
 use crate::behavior::{AcceptedInput, InputStrengths, Outcome, Pending};
 use crate::graph::{self, Direction, Graph, LinkKind, Node, NodeIdx, NodeKind, QueuedTick};
 use crate::nodes::Snapshot;
-use crate::wiring::{IncomingLink, Wiring};
 use mchprs_blocks::blocks::Block;
 use mchprs_blocks::signal_strength::SignalStrength;
 use mchprs_redstone::attached::BUTTON_PRESS_TICKS;
@@ -72,6 +71,20 @@ impl Circuit {
             inputs,
             outputs,
         })
+    }
+
+    /// The node of an id has the index of the id.
+    pub fn graph(&self) -> Graph {
+        let mut graph = Graph::default();
+        for node in &self.nodes {
+            graph.add_node(node.clone());
+        }
+        let node = |id: NodeId| NodeIdx::new(id.index());
+        for link in &self.outputs.links {
+            let (source, target) = (node(link.source), node(link.target));
+            graph.add_link(source, target, graph::Link::new(link.kind, link.weight));
+        }
+        graph
     }
 
     pub fn check(graph: &Graph) -> Result<(), InvalidCircuit> {
@@ -165,16 +178,12 @@ pub enum InvalidCircuit {
     TooManyNodes(usize),
 }
 
-pub fn inputs_in<W: Wiring>(wiring: &W, id: W::Id) -> InputStrengths {
+pub fn inputs_in(graph: &Graph, node: NodeIdx) -> InputStrengths {
     let mut inputs = InputStrengths::default();
-    for IncomingLink {
-        source,
-        kind,
-        weight,
-    } in wiring.links_into(id)
-    {
-        let carried = wiring.node(source).state.power.saturating_sub(weight);
-        inputs.raise(kind, carried);
+    for edge in graph.edges(node, Direction::Incoming) {
+        let link = edge.weight();
+        let carried = graph[edge.source()].state.power.saturating_sub(link.weight);
+        inputs.raise(link.kind, carried);
     }
     inputs
 }
