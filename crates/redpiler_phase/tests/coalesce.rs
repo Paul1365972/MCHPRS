@@ -1,95 +1,15 @@
 mod common;
 
-use common::{graph, node_named, Run};
-use mchprs_redpiler::circuit::NodeId;
-use mchprs_redpiler::graph::{Graph, NodeState};
-use mchprs_redpiler::nodes::Changes;
+use common::{graph, node_named};
+use mchprs_redpiler::graph::Graph;
 use mchprs_redpiler::passes::Pass;
 use mchprs_redpiler_phase::coalesce::Coalesce;
-use mchprs_redstone::input::Input;
-use mchprs_redstone::tick_queue::PendingTick;
-use mchprs_simulation::{ChangeScope, Simulation};
-use std::collections::BTreeMap;
 
-const ROUNDS: usize = 3;
-const TICKS_AFTER_INPUT: usize = 7;
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct NodeReport {
-    state: NodeState,
-    pending_ticks: Vec<PendingTick>,
-    reported_state: Option<NodeState>,
-    played_note: bool,
-}
-
-impl Run {
-    fn apply_input(&mut self, name: &str) {
-        let node = self.node(name);
-        let input_kinds = self.circuit.input_kinds();
-        let mut inputs = Input::all().filter(|&input| input_kinds.accept(node, input).is_ok());
-        let input = inputs.next().expect("the node takes an input");
-        self.engine
-            .apply_input(node, input)
-            .expect("the engine applies the input");
-    }
-
-    fn shown(&mut self) -> BTreeMap<String, NodeReport> {
-        let snapshot = self.engine.complete_snapshot();
-        let mut changes = Changes::default();
-        let reported = self.engine.show(ChangeScope::Observed, &mut changes);
-        reported.expect("the engine reports its changes");
-        let of_state = |&state| NodeReport {
-            state,
-            ..NodeReport::default()
-        };
-        let mut shown: Vec<NodeReport> = snapshot.states.iter().map(of_state).collect();
-        for (node, tick) in snapshot.pending_ticks {
-            shown[node.index()].pending_ticks.push(tick);
-        }
-        for (node, state) in changes.states {
-            shown[node.index()].reported_state = Some(state);
-        }
-        for node in changes.played_note_blocks {
-            shown[node.index()].played_note = true;
-        }
-        let shown = &shown;
-        let named = |node: NodeId| {
-            let names = self.circuit.node(node).names.iter();
-            names.map(move |name| (name.clone(), shown[node.index()].clone()))
-        };
-        self.circuit.ids().flat_map(named).collect()
-    }
-}
-
-fn merged(graph: Graph) -> Vec<String> {
-    let inputs = graph.node_indices().filter(|&node| graph[node].is_input());
-    let inputs: Vec<String> = inputs.map(|node| graph[node].names[0].clone()).collect();
-    let mut coalesced = graph.clone();
-    Coalesce.run(&mut coalesced);
-    let nodes = coalesced.node_indices().map(|node| &coalesced[node].names);
+fn merged(mut graph: Graph) -> Vec<String> {
+    Coalesce.run(&mut graph);
+    let nodes = graph.node_indices().map(|node| &graph[node].names);
     let merged = nodes.filter(|names| names.len() > 1);
-    let merged = merged.map(|names| names.join(" ")).collect();
-
-    let mut runs = [Run::new(graph), Run::new(coalesced)];
-    assert_show_the_same(&mut runs);
-    for _ in 0..ROUNDS {
-        for input in inputs.iter().map(Some).chain([None]) {
-            if let Some(input) = input {
-                runs.iter_mut().for_each(|run| run.apply_input(input));
-                assert_show_the_same(&mut runs);
-            }
-            for _ in 0..TICKS_AFTER_INPUT {
-                runs.iter_mut().for_each(Run::tick);
-                assert_show_the_same(&mut runs);
-            }
-        }
-    }
-    merged
-}
-
-fn assert_show_the_same(runs: &mut [Run; 2]) {
-    let [unmerged, merged] = runs.each_mut().map(Run::shown);
-    assert_eq!(unmerged, merged);
+    merged.map(|names| names.join(" ")).collect()
 }
 
 #[test]

@@ -1,12 +1,36 @@
 mod common;
 
-use common::{graph, node_named, Run};
-use mchprs_redpiler::graph::{Direction, NodeState};
+use common::{graph, node_named};
+use mchprs_redpiler::circuit::{Circuit, NodeId};
+use mchprs_redpiler::graph::{Direction, Graph, NodeState};
+use mchprs_redpiler_phase::engine::PhaseEngine;
 use mchprs_redstone::input::Input;
 use mchprs_redstone::tick_queue::{PendingTick, TickPriority};
 use mchprs_simulation::Simulation;
 
+struct Run {
+    circuit: Circuit,
+    engine: PhaseEngine,
+}
+
 impl Run {
+    fn new(graph: Graph) -> Run {
+        let circuit = Circuit::new(graph).expect("the circuit is valid");
+        let engine = PhaseEngine::new(&circuit);
+        Run { circuit, engine }
+    }
+
+    fn node(&self, name: &str) -> NodeId {
+        let mut nodes = self.circuit.ids();
+        nodes
+            .find(|&node| self.circuit.node(node).names == [name])
+            .expect("the circuit names the node")
+    }
+
+    fn tick(&mut self) {
+        self.engine.run(1).expect("the engine runs");
+    }
+
     fn toggle(&mut self, name: &str) {
         let toggled = self.engine.apply_input(self.node(name), Input::Toggle);
         toggled.expect("the node takes a toggle");
