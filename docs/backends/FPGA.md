@@ -20,7 +20,7 @@ On a Basys 3 it runs these tools from the `PATH`:
 
 `PRJXRAY_DB_DIR` names the directory of the prjxray database.
 `NEXTPNR_XILINX_CHIPDB_DIR` names the directory of nextpnr's chip database `chipdb-xc7a50t.bin`, if nextpnr was installed without it.
-The Basys 3's XC7A35T is a die of the XC7A50T.
+The Basys 3's XC7A35T uses the die of the XC7A50T, so the tools take the database of that chip.
 A small plot compiles for the board in about a quarter of a minute, a CPU of five thousand components in four to five minutes.
 
 ### Alveo cards
