@@ -16,23 +16,24 @@ pub fn add_nodes(
     observed: &FxHashSet<BlockPos>,
     options: &ExtractOptions,
 ) -> Result<FxHashMap<BlockPos, NodeIdx>, ExtractError> {
-    let mut nodes_by_position = FxHashMap::default();
+    let mut nodes = Vec::new();
     for pos in world.occupied_positions(region) {
-        if let Some(node) = add_node(graph, world, pos, declared, observed, options)? {
-            nodes_by_position.insert(pos, node);
+        if let Some(node) = extract_node(world, pos, declared, observed, options)? {
+            nodes.push((pos, node));
         }
     }
-    Ok(nodes_by_position)
+    nodes.sort_unstable_by_key(|(pos, _)| (pos.x, pos.y, pos.z));
+    let add = |(pos, node)| (pos, graph.add_node(node));
+    Ok(nodes.into_iter().map(add).collect())
 }
 
-fn add_node(
-    graph: &mut Graph,
+fn extract_node(
     world: &impl BlockView,
     pos: BlockPos,
     declared: &FxHashMap<BlockPos, Role>,
     observed: &FxHashSet<BlockPos>,
     options: &ExtractOptions,
-) -> Result<Option<NodeIdx>, ExtractError> {
+) -> Result<Option<Node>, ExtractError> {
     let block = world.block(pos);
     let Some((kind, state)) = component_of(world, pos, block)? else {
         return Ok(None);
@@ -45,7 +46,7 @@ fn add_node(
     if kind == NodeKind::Wire && port.is_none() && !observed && !options.keeps_dust {
         return Ok(None);
     }
-    Ok(Some(graph.add_node(Node {
+    Ok(Some(Node {
         kind,
         blocks: smallvec![(pos, block.get_id())],
         names: Vec::new(),
@@ -53,5 +54,5 @@ fn add_node(
         pending_tick: None,
         port,
         observed: observed || options.observes(port),
-    })))
+    }))
 }
